@@ -437,16 +437,23 @@ function enterRoom(d, first){
 function spawnWave(d){
   if(d%5===0){
     const bossTypes = ['ember','warden','reaper'];
-    const type = bossTypes[(d/5-1)%bossTypes.length];
-    let x,y,tries=0;
-    do{
-      x = rand(WALL+90, room.w-WALL-90);
-      y = rand(WALL+90, room.h*0.48);
-      tries++;
-    } while((dist(x,y,player.x,player.y)<260 || pillarOverlap(x,y,42)) && tries<50);
-    enemies.push(makeBoss(type,x,y,d));
+    const bossCount = Math.max(1,d/5-2);
+    for(let i=0;i<bossCount;i++){
+      const type = bossTypes[(d/5-1+i)%bossTypes.length];
+      const boss = makeBoss(type,0,0,d);
+      let tries=0;
+      do{
+        boss.x = rand(WALL+90, room.w-WALL-90);
+        boss.y = rand(WALL+90, room.h*0.48);
+        tries++;
+      } while((dist(boss.x,boss.y,player.x,player.y)<260 ||
+        pillarOverlap(boss.x,boss.y,boss.r) ||
+        enemies.some(other=>dist(boss.x,boss.y,other.x,other.y)<boss.r+other.r+60)) && tries<50);
+      enemies.push(boss);
+      const name = type==='ember'?'SENHOR DAS BRASAS':type==='warden'?'GUARDIÃO RÚNICO':'CEIFADOR';
+      spawnText(boss.x,boss.y-70,`BOSS: ${name}`,'#eec468',16);
+    }
     document.getElementById('depthLabel').textContent = `BOSS · PROFUNDIDADE`;
-    spawnText(x,y-70,`BOSS: ${type==='ember'?'SENHOR DAS BRASAS':type==='warden'?'GUARDIÃO RÚNICO':'CEIFADOR'}`,'#eec468',16);
     return;
   }
   document.getElementById('depthLabel').textContent = 'PROFUNDIDADE';

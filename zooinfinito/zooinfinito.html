@@ -1,0 +1,1073 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Zoo Infinito 3D</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<style>
+:root{--bg:#EFE6D2;--ink:#2B2A1F;--forest:#1F3A2E;--ochre:#C9892B;--panel:#FBF6EA;--line:#D6C7A3;--muted:#6E6650;--danger:#B5483A}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100vh;display:flex;flex-direction:column}
+header{background:var(--forest);color:#F6EFDC;padding:14px 20px;display:flex;align-items:center;gap:22px;flex-wrap:wrap}
+header h1{font:700 24px Georgia,"Times New Roman",serif;margin:0 auto 0 0}
+header p{margin:2px 0 0;font-size:12px;opacity:.7}
+.stat{display:flex;flex-direction:column;min-width:64px}
+.stat b{font-size:20px;font-variant-numeric:tabular-nums}
+.stat small{font-size:11px;opacity:.7}
+main{display:flex;gap:16px;padding:16px;flex:1;flex-wrap:wrap;align-items:flex-start}
+#mapa{flex:1 1 520px;min-width:0;height:calc(100vh - 150px);min-height:460px;position:relative;overflow:hidden;border:2px solid var(--line);border-radius:14px;background:#BFE3F0}
+#mapa canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+#dica{position:absolute;left:12px;top:10px;z-index:2;font-size:12px;background:rgba(251,246,234,.9);padding:5px 9px;border-radius:8px;color:var(--ink);pointer-events:none}
+aside{flex:0 0 330px;display:flex;flex-direction:column;gap:14px;min-width:0}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px}
+h2{font:700 16px Georgia,serif;margin:0 0 8px}
+h3{font:700 13px system-ui,sans-serif;margin:10px 0 6px;color:var(--muted)}
+.nota{font-size:13px;color:var(--muted);margin:4px 0}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.tab{border:1px solid var(--line);background:#fff;border-radius:999px;padding:5px 11px;cursor:pointer;font:inherit;font-size:13px;color:var(--ink)}
+.tab.on{background:var(--forest);color:#F6EFDC;border-color:var(--forest)}
+#lista{max-height:240px;overflow:auto;display:flex;flex-direction:column;gap:6px;padding-right:4px}
+.item{display:flex;align-items:center;gap:10px;padding:6px 8px;background:#fff;border:1px solid #EADFC6;border-radius:10px}
+.item .em{font-size:24px;width:30px;text-align:center}
+.item div{flex:1;min-width:0}
+.item small{color:var(--muted);font-size:12px}
+button.buy{font:inherit;font-size:13px;font-weight:600;border:0;border-radius:8px;padding:7px 10px;background:var(--ochre);color:#fff;cursor:pointer;white-space:nowrap}
+button:disabled{background:#CFC3A8!important;cursor:not-allowed}
+.build{display:flex;flex-direction:column;gap:6px}
+.build button{font:inherit;border:1px solid var(--line);background:#fff;border-radius:8px;padding:8px 10px;cursor:pointer;display:flex;justify-content:space-between;color:var(--ink)}
+.build button:disabled{background:#F1EBDC;color:var(--muted);border-color:#E4DAC2;cursor:not-allowed}
+.build button:not(:disabled):hover{border-color:var(--ochre)}
+.grade{display:grid;grid-template-columns:1fr 1fr;gap:6px;max-height:200px;overflow:auto;padding-right:3px}
+.grade button{font:inherit;font-size:12px;text-align:left;border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 8px;cursor:pointer;color:var(--ink);display:flex;flex-direction:column}
+.grade button b{color:var(--ochre)}
+.grade button:disabled{background:#F1EBDC;color:var(--muted);border-color:#E4DAC2}
+.perigo,.perigo-s{font:inherit;font-size:13px;border:0;border-radius:8px;padding:7px 10px;background:var(--danger);color:#fff;cursor:pointer}
+.perigo-s{padding:5px 8px;font-size:12px}
+.acoes{margin-top:12px}
+.acoes .perigo{width:100%}
+#selConteudo[hidden],#selVazio[hidden]{display:none}
+#log{font-size:13px;color:var(--muted);margin:0;padding-left:16px;min-height:90px}
+#aviso{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--forest);color:#F6EFDC;padding:9px 16px;border-radius:999px;font-size:14px;opacity:0;transition:opacity .25s;pointer-events:none;max-width:90vw;text-align:center}
+#aviso.on{opacity:1}
+footer{font-size:12px;color:var(--muted);text-align:center;padding:4px 0 14px}
+@media (max-width:820px){#mapa{height:60vh;flex-basis:100%}aside{flex-basis:100%}}
+</style>
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-K55VS4TH"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
+</head>
+<body>
+<header>
+  <div><h1>Zoo Infinito 3D</h1><p>Um zoo sem fim, com os animais do mundo inteiro</p></div>
+  <div class="stat"><b id="sDinheiro">0 €</b><small>Dinheiro</small></div>
+  <div class="stat"><b id="sVis">0</b><small>Visitantes no zoo</small></div>
+  <div class="stat"><b id="sEnt">0</b><small>Entradas</small></div>
+  <div class="stat"><b id="sRep">0</b><small>Reputação</small></div>
+  <div class="stat"><b id="sAn">0</b><small>Animais</small></div>
+  <div class="stat"><b id="sTot">0 €</b><small>Ganho total</small></div>
+</header>
+
+<main>
+  <div id="mapa"><div id="dica">Clica num recinto para o selecionar · arrasta para rodar · roda para aproximar</div></div>
+  <aside>
+    <div class="card" id="painelSel">
+      <h2>Recinto selecionado</h2>
+      <p class="nota" id="selVazio">Clica num recinto no mapa para o selecionar.</p>
+      <div id="selConteudo" hidden></div>
+    </div>
+    <div class="card">
+      <h2>Loja de animais</h2>
+      <div class="tabs" id="abas"></div>
+      <div id="lista"></div>
+      <p class="nota">Compra sem recinto selecionado: o animal vai para o primeiro recinto onde couber.</p>
+    </div>
+    <div class="card">
+      <h2>Construir</h2>
+      <div class="build" id="builds"></div>
+    </div>
+    <div class="card">
+      <h2>Diário</h2>
+      <ul id="log"></ul>
+    </div>
+  </aside>
+</main>
+
+<div id="aviso"></div>
+<footer id="rod"></footer>
+
+<script>
+/* ---------- Dados ---------- */
+const CATS = {
+  mamifero: {nome:'Mamíferos', custo:300,  aceita:'mamifero', cap:4},
+  ave:      {nome:'Aves',      custo:300,  aceita:'ave',      cap:4},
+  reptil:   {nome:'Répteis',   custo:300,  aceita:'reptil',   cap:4},
+  anfibio:  {nome:'Anfíbios',  custo:300,  aceita:'anfibio',  cap:4},
+  aquario:  {nome:'Aquário',   custo:1200, aceita:'peixe',    cap:6},
+  wc:          {nome:'Casas de banho', custo:400, servico:true, ganho:2,  texto:'2 € por visita'},
+  restaurante: {nome:'Restaurante',    custo:900, servico:true, ganho:25, texto:'25 € por visita'},
+  gelataria:   {nome:'Gelataria',      custo:500, servico:true, ganho:8,  texto:'8 € por visita'}
+};
+const CAT_ANIMAIS = {mamifero:'Mamíferos', ave:'Aves', reptil:'Répteis', anfibio:'Anfíbios', peixe:'Peixes'};
+const BUILD_KEYS = ['mamifero','ave','reptil','anfibio','aquario','wc','restaurante','gelataria'];
+
+// [emoji, nome, categoria, preço, popularidade (1-10)]
+const RAW = [
+  ['🦁','Leão','mamifero',400,9],['🐯','Tigre','mamifero',600,9],['🐆','Leopardo','mamifero',550,8],
+  ['🐘','Elefante','mamifero',800,10],['🦒','Girafa','mamifero',500,8],['🦓','Zebra','mamifero',300,6],
+  ['🦛','Hipopótamo','mamifero',650,7],['🦏','Rinoceronte','mamifero',700,7],['🐒','Macaco','mamifero',250,7],
+  ['🦍','Gorila','mamifero',750,9],['🐼','Panda','mamifero',900,10],['🐻','Urso','mamifero',450,7],
+  ['🐨','Coala','mamifero',350,8],['🦘','Canguru','mamifero',300,6],['🦥','Preguiça','mamifero',250,6],
+  ['🐺','Lobo','mamifero',350,6],['🦊','Raposa','mamifero',200,5],['🦌','Veado','mamifero',280,5],
+  ['🦔','Ouriço','mamifero',120,4],['🦇','Morcego','mamifero',150,4],['🦝','Guaxinim','mamifero',160,5],
+  ['🦅','Águia','ave',400,7],['🦜','Papagaio','ave',250,7],['🦚','Pavão','ave',300,8],
+  ['🦩','Flamingo','ave',280,8],['🦉','Coruja','ave',220,6],['🐧','Pinguim','ave',350,8],
+  ['🦢','Cisne','ave',300,7],['🐦','Beija-flor','ave',180,5],['🦃','Peru','ave',120,3],
+  ['🦆','Pato','ave',90,3],['🐔','Galinha','ave',60,2],['🕊️','Pomba','ave',70,2],
+  ['🦤','Dodó (ressuscitado)','ave',1500,10],
+  ['🐊','Crocodilo','reptil',500,8],['🦎','Dragão-de-Komodo','reptil',600,9],['🐍','Cobra-real','reptil',300,7],
+  ['🐍','Jiboia','reptil',180,5],['🐢','Tartaruga-gigante','reptil',400,8],['🦎','Camaleão','reptil',160,6],
+  ['🦎','Iguana','reptil',120,4],
+  ['🐸','Rã-dourada','anfibio',150,6],['🐸','Sapo-cururu','anfibio',80,3],['🐸','Axolote','anfibio',200,7],
+  ['🐸','Rã-flecha-venenosa','anfibio',220,6],['🐸','Rã-de-olhos-vermelhos','anfibio',130,5],
+  ['🦈','Tubarão','peixe',900,10],['🐬','Golfinho','peixe',700,9],['🐳','Baleia-corcunda','peixe',1200,10],
+  ['🐋','Baleia-azul','peixe',1500,10],['🐙','Polvo','peixe',300,8],['🦑','Lula-gigante','peixe',250,6],
+  ['🐠','Peixe-palhaço','peixe',40,5],['🐟','Salmão','peixe',120,4],['🐡','Baiacu','peixe',60,4],
+  ['🦀','Caranguejo','peixe',80,3],['🦞','Lagosta','peixe',150,5],['🐟','Peixe-balão','peixe',70,4],
+  ['🐢','Tartaruga-marinha','peixe',350,8],['🦐','Camarão','peixe',40,3]
+];
+const ANIMAIS = RAW.map(([e,n,c,preco,pop]) => ({e,n,c,preco,pop}));
+
+/* ---------- Geometria do zoo ----------
+   Cada recinto ocupa um "slot" numa grelha de 4 colunas, rodeado por uma rede
+   contínua de caminhos. */
+const COLS = 4, P = 12, ROAD = 2.6;
+const IE = Math.floor(COLS/2);
+const OX = -(COLS-1)*6;
+const SPOTS3 = [[-2.3,-1.3],[0,-1.9],[2.3,-1.3],[-2.3,1.5],[0,1.9],[2.3,1.5]];
+
+let recintos = [], visitantes = [], eventos = [];
+let dinheiro = 1000, ganhoTotal = 0, entradas = 0;
+let spawnT = 0, abaAtiva = 'mamifero', avisoTimer = 0;
+let botoesLoja = [], buildBtns = [], animSprites = [], nuvens = [], bando = [];
+let sel = null, confirmarApagar = false, ultimaCompra = null;
+recintos.push({tipo:'mamifero', animais:[], slot:0});
+
+const rowsN = () => {
+  const m = recintos.reduce((s,r) => Math.max(s, r.slot), -1);
+  return Math.max(1, Math.ceil((m+1) / COLS));
+};
+const cX = c => c*P + OX;
+const cZ = r => r*P;
+const nX = i => (i-0.5)*P + OX;
+const nZ = j => (j-0.5)*P;
+const cap = r => CATS[r.tipo].cap;
+const ehServico = r => !!CATS[r.tipo].servico;
+const aceita = (r, c) => CATS[r.tipo].aceita === c;
+const rep = () => recintos.reduce((s,r) => s + (ehServico(r) ? 3 : r.animais.reduce((a,b) => a + b.pop, 0)), 0);
+const custoConstrucao = k => CATS[k].custo * (recintos.filter(r => r.tipo === k).length + 1);
+const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+const proximoSlot = () => {
+  const usados = new Set(recintos.map(r => r.slot));
+  let s = 0; while(usados.has(s)) s++;
+  return s;
+};
+const noVisualizacao = slot => `${slot % COLS},${Math.floor(slot / COLS) + 1}`;
+
+function posNo(id){
+  if(id === 'G') return {x: nX(IE), z: (rowsN()+0.5)*P};
+  const [i,j] = id.split(',').map(Number);
+  return {x: nX(i), z: nZ(j)};
+}
+function vizinhos(id){
+  const R = rowsN();
+  if(id === 'G') return [`${IE},${R}`];
+  const [i,j] = id.split(',').map(Number);
+  const out = [];
+  if(i > 0) out.push(`${i-1},${j}`);
+  if(i < COLS) out.push(`${i+1},${j}`);
+  if(j > 0) out.push(`${i},${j-1}`);
+  if(j < R) out.push(`${i},${j+1}`);
+  if(i === IE && j === R) out.push('G');
+  return out;
+}
+function caminho(a, b){
+  const prev = new Map([[a, null]]);
+  const fila = [a];
+  while(fila.length){
+    const u = fila.shift();
+    if(u === b) break;
+    for(const v of vizinhos(u)) if(!prev.has(v)){ prev.set(v,u); fila.push(v); }
+  }
+  if(!prev.has(b)) return [a];
+  const out = []; let u = b;
+  while(u !== null){ out.unshift(u); u = prev.get(u); }
+  return out;
+}
+function mulberry32(a){
+  return function(){
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+/* ---------- Cena 3D ---------- */
+const mapa = document.getElementById('mapa');
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+mapa.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#BFE3F0');
+scene.fog = new THREE.Fog('#BFE3F0', 140, 360);
+const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 800);
+scene.add(new THREE.HemisphereLight('#ffffff', '#6E8A4A', 0.95));
+const sol = new THREE.DirectionalLight('#fff4dc', 0.75);
+sol.position.set(30, 60, 20);
+scene.add(sol);
+
+function texRelva(){
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#6FAE42';
+  g.fillRect(0,0,256,256);
+  const r = mulberry32(3);
+  for(let i=0; i<1600; i++){
+    const x = r()*256, y = r()*256;
+    g.strokeStyle = r() < .5 ? 'rgba(40,110,30,.5)' : 'rgba(180,225,100,.4)';
+    g.lineWidth = 1 + r()*1.5;
+    g.beginPath(); g.moveTo(x,y); g.lineTo(x + (r()-.5)*4, y - 3 - r()*4); g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(120, 120);
+  return t;
+}
+const chao = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), new THREE.MeshLambertMaterial({map:texRelva()}));
+chao.rotation.x = -Math.PI/2;
+scene.add(chao);
+
+const gEstradas = new THREE.Group();
+const gDeco = new THREE.Group();
+const gRelva = new THREE.Group();
+const gCelulas = new THREE.Group();
+const gDestaque = new THREE.Group();
+const gVis = new THREE.Group();
+scene.add(gEstradas, gRelva, gDeco, gCelulas, gDestaque, gVis);
+
+function mat(c){ return new THREE.MeshLambertMaterial({color:c}); }
+const MAT = {
+  estrada: mat('#E3CC98'), cerca: mat('#8A6A3A'), madeira: mat('#7A5A32'), telhado: mat('#1F3A2E'),
+  tronco: mat('#6B4A2B'), troncoClaro: mat('#E8E2D0'), pedra: mat('#9A9184'), agua: mat('#3B9AB5'),
+  betao: mat('#9AA7AD'), cimento: mat('#BDB6A8'), branco: mat('#F5F3EE'), azul: mat('#3A7BD5'),
+  azulEscuro: mat('#2C4F7C'), vermelho: mat('#C8453A'), tijolo: mat('#A8553A'), rosa: mat('#F6B8C8'),
+  destaque: new THREE.MeshLambertMaterial({color:'#F2C14E', emissive:'#6B4E0E'}),
+  folhas: [mat('#4F8A3C'), mat('#5E9645'), mat('#3F7A37')],
+  pinho: mat('#2F5D34'), palma: mat('#4E9A3A'), cereja: mat('#F4A7B9'), betula: mat('#9CC65A'),
+  nuvem: mat('#FFFFFF'),
+  vidro: new THREE.MeshLambertMaterial({color:'#A8E4F2', transparent:true, opacity:0.28, depthWrite:false}),
+  rede: new THREE.MeshLambertMaterial({color:'#FFFFFF', transparent:true, opacity:0.16, side:THREE.DoubleSide, depthWrite:false})
+};
+const CHAO = {mamifero: mat('#D9B77A'), ave: mat('#B8D98A'), reptil: mat('#D6C08A'), anfibio: mat('#7DAE6A'),
+  servico: mat('#BDB6A8')};
+
+function caixa(w,h,d,m,x,y,z){
+  const o = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), m);
+  o.position.set(x,y,z);
+  return o;
+}
+function arbusto(x,z,r){
+  const o = new THREE.Mesh(new THREE.SphereGeometry(r,8,6), MAT.folhas[0]);
+  o.position.set(x, r*0.6, z);
+  return o;
+}
+
+/* Árvores: redonda, pinheiro, palmeira, cerejeira, cipreste, bétula */
+function arvore(x, z, s, tipo){
+  const g = new THREE.Group();
+  g.position.set(x, 0, z);
+  const add = (geo, m, y) => { const o = new THREE.Mesh(geo, m); o.position.y = y; g.add(o); return o; };
+  switch(tipo){
+    case 0:
+      add(new THREE.CylinderGeometry(0.18*s,0.25*s,1.6*s,6), MAT.tronco, 0.8*s);
+      add(new THREE.SphereGeometry(1.1*s,8,6), MAT.folhas[tipo % 3], 2.1*s);
+      break;
+    case 1:
+      add(new THREE.CylinderGeometry(0.15*s,0.22*s,1.2*s,6), MAT.tronco, 0.6*s);
+      add(new THREE.ConeGeometry(1.5*s,2.0*s,7), MAT.pinho, 2.2*s);
+      add(new THREE.ConeGeometry(1.1*s,1.8*s,7), MAT.pinho, 3.3*s);
+      add(new THREE.ConeGeometry(0.7*s,1.4*s,7), MAT.pinho, 4.2*s);
+      break;
+    case 2:
+      add(new THREE.CylinderGeometry(0.14*s,0.2*s,4*s,6), MAT.tronco, 2*s);
+      for(let k=0;k<6;k++){
+        const leaf = new THREE.Mesh(new THREE.BoxGeometry(2.4*s,0.12*s,0.5*s), MAT.palma);
+        leaf.position.set(Math.cos(k)*0.9*s, 4.1*s, Math.sin(k)*0.9*s);
+        leaf.rotation.y = -k; leaf.rotation.z = 0.3;
+        g.add(leaf);
+      }
+      break;
+    case 3:
+      add(new THREE.CylinderGeometry(0.16*s,0.22*s,1.8*s,6), MAT.tronco, 0.9*s);
+      add(new THREE.SphereGeometry(1.3*s,8,6), MAT.cereja, 2.5*s);
+      break;
+    case 4:
+      add(new THREE.CylinderGeometry(0.14*s,0.18*s,1.0*s,6), MAT.tronco, 0.5*s);
+      add(new THREE.ConeGeometry(0.7*s,4.2*s,7), MAT.pinho, 3.0*s);
+      break;
+    default:
+      add(new THREE.CylinderGeometry(0.1*s,0.14*s,2.8*s,6), MAT.troncoClaro, 1.4*s);
+      add(new THREE.SphereGeometry(1.0*s,8,6), MAT.betula, 3.2*s);
+  }
+  return g;
+}
+
+/* Visitantes com corpo */
+const GEO_PESSOA = {
+  torso: new THREE.BoxGeometry(0.7,0.8,0.4),
+  cabeca: new THREE.SphereGeometry(0.28,10,8),
+  cabelo: new THREE.BoxGeometry(0.58,0.16,0.58),
+  braco: new THREE.BoxGeometry(0.22,0.7,0.22),
+  perna: new THREE.BoxGeometry(0.26,0.85,0.26)
+};
+const MAT_PESSOA = {
+  roupa: ['#D9534F','#5B8DEF','#F0AD4E','#5CB85C','#9B59B6','#1ABC9C','#E67E22'].map(mat),
+  pele: ['#F1C27D','#E0AC69','#C68642','#8D5524','#FFDBAC'].map(mat),
+  cabelo: ['#2B1B0E','#6B4A2B','#D9B26F','#333333'].map(mat),
+  calca: [mat('#34495E'), mat('#5D4037'), mat('#2C3E50')]
+};
+function criarPessoa(){
+  const g = new THREE.Group();
+  const pick = arr => arr[Math.floor(Math.random()*arr.length)];
+  const roupa = pick(MAT_PESSOA.roupa), calca = pick(MAT_PESSOA.calca);
+  const pele = pick(MAT_PESSOA.pele), cab = pick(MAT_PESSOA.cabelo);
+  const torso = new THREE.Mesh(GEO_PESSOA.torso, roupa); torso.position.y = 1.25; g.add(torso);
+  const cabeca = new THREE.Mesh(GEO_PESSOA.cabeca, pele); cabeca.position.y = 1.95; g.add(cabeca);
+  const cabelo = new THREE.Mesh(GEO_PESSOA.cabelo, cab); cabelo.position.y = 2.2; g.add(cabelo);
+  for(const sx of [-0.5, 0.5]){
+    const br = new THREE.Mesh(GEO_PESSOA.braco, pele); br.position.set(sx, 1.2, 0); g.add(br);
+  }
+  const pernas = [];
+  for(const sx of [-0.18, 0.18]){
+    const piv = new THREE.Group(); piv.position.set(sx, 0.85, 0);
+    const pe = new THREE.Mesh(GEO_PESSOA.perna, calca); pe.position.y = -0.42;
+    piv.add(pe); g.add(piv); pernas.push(piv);
+  }
+  g.userData.pernas = pernas;
+  return g;
+}
+
+/* Nuvens e pássaros */
+function criarNuvens(){
+  const rnd = mulberry32(7);
+  for(let i=0; i<24; i++){
+    const g = new THREE.Group();
+    const n = 3 + Math.floor(rnd()*3);
+    for(let k=0; k<n; k++){
+      const s = new THREE.Mesh(new THREE.SphereGeometry(2.8 + rnd()*2.4, 10, 8), MAT.nuvem);
+      s.position.set(k*3.1 - n*1.5 + (rnd()-.5)*1.5, (rnd()-.5)*1.2, (rnd()-.5)*2.4);
+      g.add(s);
+    }
+    g.position.set((rnd()*2-1)*300, 58 + rnd()*14, -120 + rnd()*380);
+    g.userData.vel = 0.8 + rnd()*1.4;
+    scene.add(g);
+    nuvens.push(g);
+  }
+}
+function criarBando(){
+  const rnd = mulberry32(99);
+  const emojis = ['🐦','🕊️','🦅','🦜','🦆','🦉'];
+  for(let i=0; i<14; i++){
+    const sp = spriteEmoji(emojis[i % emojis.length], 2.2);
+    scene.add(sp);
+    bando.push({sp, cx:(rnd()*2-1)*30, cz:rnd()*40, r:14 + rnd()*30, ang:rnd()*6.28,
+      vel:(0.25 + rnd()*0.3)*(rnd()<.5 ? 1 : -1), y:11 + rnd()*6, ph:rnd()*6});
+  }
+}
+
+/* Emojis e etiquetas */
+const texCache = {};
+function texEmoji(e){
+  if(texCache[e]) return texCache[e];
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  g.font = '96px "Apple Color Emoji","Segoe UI Emoji",sans-serif';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(e, 64, 70);
+  return texCache[e] = new THREE.CanvasTexture(c);
+}
+function spriteEmoji(e, s){
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({map:texEmoji(e), transparent:true, depthWrite:false}));
+  sp.scale.set(s,s,1);
+  return sp;
+}
+function rrCtx(g,x,y,w,h,r){
+  g.beginPath();
+  g.moveTo(x+r,y);
+  g.arcTo(x+w,y,x+w,y+h,r);
+  g.arcTo(x+w,y+h,x,y+h,r);
+  g.arcTo(x,y+h,x,y,r);
+  g.arcTo(x,y,x+w,y,r);
+  g.closePath();
+}
+function spriteTexto(txt, w, h){
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = 'rgba(251,246,234,.95)';
+  rrCtx(g, 6, 14, 500, 100, 30); g.fill();
+  g.fillStyle = '#2B2A1F';
+  g.font = 'bold 46px Georgia,serif';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(txt, 256, 66);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c), transparent:true, depthWrite:false}));
+  sp.scale.set(w,h,1);
+  return sp;
+}
+
+function limpar(g){ while(g.children.length) g.remove(g.children[0]); }
+
+/* Caminhos */
+function construirEstradas(){
+  limpar(gEstradas);
+  const R = rowsN();
+  for(let j=0; j<=R; j++) for(let i=0; i<COLS; i++){
+    gEstradas.add(caixa(P, 0.12, ROAD, MAT.estrada, (nX(i)+nX(i+1))/2, 0.06, nZ(j)));
+  }
+  for(let i=0; i<=COLS; i++) for(let j=0; j<R; j++){
+    gEstradas.add(caixa(ROAD, 0.12, P, MAT.estrada, nX(i), 0.06, (nZ(j)+nZ(j+1))/2));
+  }
+  for(let i=0; i<=COLS; i++) for(let j=0; j<=R; j++){
+    gEstradas.add(caixa(ROAD, 0.12, ROAD, MAT.estrada, nX(i), 0.06, nZ(j)));
+  }
+  gEstradas.add(caixa(ROAD, 0.12, P, MAT.estrada, nX(IE), 0.06, R*P));
+}
+
+/* Relva em 3D (lâminas instanciadas) e árvores */
+function construirDecor(){
+  limpar(gRelva);
+  limpar(gDeco);
+  const R = rowsN();
+  const gx = nX(IE), gz = (R+0.5)*P;
+  const arco = new THREE.Group();
+  arco.add(caixa(0.6, 3.2, 0.6, MAT.madeira, -3.2, 1.6, 0));
+  arco.add(caixa(0.6, 3.2, 0.6, MAT.madeira,  3.2, 1.6, 0));
+  arco.add(caixa(7.0, 0.6, 0.6, MAT.telhado, 0, 3.3, 0));
+  arco.position.set(gx, 0, gz);
+  const placa = spriteTexto('Entrada · 15 €', 6, 1.5);
+  placa.position.set(gx, 4.6, gz);
+  gDeco.add(arco); gDeco.add(placa);
+
+  const N = 3000;
+  const lamina = new THREE.InstancedMesh(new THREE.ConeGeometry(0.12, 0.7, 3), mat('#5E9A36'), N);
+  const dummy = new THREE.Object3D();
+  const rnd = mulberry32(5);
+  let n = 0;
+  while(n < N){
+    const x = (rnd()*2-1)*140, z = -60 + rnd()*(R*P + 180);
+    if(Math.abs(x) < 27 && z > -9 && z < R*P + 9) continue;
+    dummy.position.set(x, 0.35, z);
+    dummy.rotation.set((rnd()-.5)*0.5, rnd()*6.28, (rnd()-.5)*0.5);
+    dummy.scale.set(1, 0.6 + rnd()*0.8, 1);
+    dummy.updateMatrix();
+    lamina.setMatrixAt(n++, dummy.matrix);
+  }
+  lamina.instanceMatrix.needsUpdate = true;
+  gRelva.add(lamina);
+
+  const rnd2 = mulberry32(42);
+  for(let t=0; t<140; t++){
+    const x = (rnd2()*2-1)*75;
+    const z = -25 + rnd2()*(R*P + 70);
+    if(Math.abs(x) < 27 && z > -9 && z < R*P + 9) continue;
+    gDeco.add(arvore(x, z, 0.8 + rnd2()*0.8, Math.floor(rnd2()*6)));
+  }
+}
+
+/* Limites de movimento de cada animal dentro do recinto */
+function limites(tipo){
+  if(tipo === 'aquario') return {x:2.8, z:2.8};
+  if(tipo === 'ave') return {x:3.2, z:3.2};
+  return {x:2.9, z:2.9};
+}
+
+function construirServico(g, r){
+  if(r.tipo === 'wc'){
+    g.add(caixa(7.4, 0.2, 7.4, CHAO.servico, 0, 0.1, 0));
+    g.add(caixa(4.4, 2.6, 3.4, MAT.branco, 0, 1.5, 0));
+    g.add(caixa(4.8, 0.25, 3.8, MAT.azulEscuro, 0, 2.9, 0));
+    g.add(caixa(0.9, 1.7, 0.1, MAT.azul, -0.9, 0.85, 1.75));
+    g.add(caixa(0.9, 1.7, 0.1, MAT.azul,  0.9, 0.85, 1.75));
+  } else if(r.tipo === 'restaurante'){
+    g.add(caixa(7.4, 0.2, 7.4, CHAO.servico, 0, 0.1, 0));
+    g.add(caixa(5.6, 2.6, 4.0, MAT.tijolo, 0, 1.5, -1.0));
+    g.add(caixa(5.8, 0.3, 4.2, MAT.telhado, 0, 2.95, -1.0));
+    for(let k=0; k<6; k++) g.add(caixa(0.9, 0.2, 1.2, k % 2 ? MAT.branco : MAT.vermelho, -2.25 + k*0.9, 2.4, 1.2));
+    for(const [x,z] of [[-2.4,3.0],[0.2,3.1],[2.6,3.0]]){
+      const mesa = new THREE.Mesh(new THREE.CylinderGeometry(0.45,0.45,0.1,10), MAT.branco);
+      mesa.position.set(x, 0.55, z);
+      const perna = new THREE.Mesh(new THREE.CylinderGeometry(0.06,0.06,0.5,6), MAT.madeira);
+      perna.position.set(x, 0.28, z);
+      const guarda = new THREE.Mesh(new THREE.ConeGeometry(0.8,0.5,8), MAT.vermelho);
+      guarda.position.set(x, 1.15, z);
+      g.add(mesa); g.add(perna); g.add(guarda);
+    }
+  } else if(r.tipo === 'gelataria'){
+    g.add(caixa(7.4, 0.2, 7.4, CHAO.servico, 0, 0.1, 0));
+    g.add(caixa(4.6, 2.4, 3.6, MAT.rosa, 0, 1.4, -0.6));
+    g.add(caixa(4.8, 0.3, 3.8, MAT.branco, 0, 2.7, -0.6));
+    g.add(caixa(4.2, 0.9, 0.8, MAT.branco, 0, 0.45, 2.0));
+    const cone = spriteEmoji('🍦', 2.2);
+    cone.position.set(0, 3.9, -0.6);
+    g.add(cone);
+  }
+}
+
+function construirCelulas(){
+  limpar(gCelulas);
+  animSprites = [];
+  recintos.forEach(r => {
+    const cat = CATS[r.tipo];
+    const g = new THREE.Group();
+    g.position.set(cX(r.slot % COLS), 0, cZ(Math.floor(r.slot / COLS)));
+
+    if(cat.servico){
+      construirServico(g, r);
+      const lab = spriteTexto(cat.nome, 5.6, 1.4);
+      lab.position.set(0, 4.5, 0);
+      g.add(lab);
+      gCelulas.add(g);
+      return;
+    }
+
+    if(r.tipo === 'aquario'){
+      g.add(caixa(7.6, 0.3, 7.6, MAT.betao, 0, 0.15, 0));
+      g.add(caixa(7.0, 2.0, 7.0, MAT.agua, 0, 1.3, 0));
+      g.add(caixa(7.4, 2.6, 7.4, MAT.vidro, 0, 1.6, 0));
+    } else {
+      g.add(caixa(7.4, 0.2, 7.4, CHAO[r.tipo], 0, 0.1, 0));
+      if(r.tipo === 'ave'){
+        for(const sx of [-3.6, 3.6]) for(const sz of [-3.6, 3.6])
+          g.add(caixa(0.18, 3.4, 0.18, MAT.madeira, sx, 1.7, sz));
+        const rede = new THREE.Mesh(new THREE.PlaneGeometry(7.4, 7.4), MAT.rede);
+        rede.rotation.x = -Math.PI/2; rede.position.y = 3.4;
+        g.add(rede);
+        g.add(arbusto(-2.6, 2.4, 0.9));
+      } else {
+        g.add(caixa(7.4, 0.9, 0.15, MAT.cerca, 0, 0.45, -3.7));
+        g.add(caixa(7.4, 0.9, 0.15, MAT.cerca, 0, 0.45,  3.7));
+        g.add(caixa(0.15, 0.9, 7.4, MAT.cerca, -3.7, 0.45, 0));
+        g.add(caixa(0.15, 0.9, 7.4, MAT.cerca,  3.7, 0.45, 0));
+      }
+      if(r.tipo === 'mamifero'){
+        const pe = new THREE.Mesh(new THREE.DodecahedronGeometry(0.7), MAT.pedra);
+        pe.position.set(-2.6, 0.5, 2.3); g.add(pe);
+        g.add(arbusto(2.6, -2.4, 0.9));
+      }
+      if(r.tipo === 'reptil'){
+        const p1 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.6), MAT.pedra);
+        p1.position.set(-2.4, 0.4, 2.2); g.add(p1);
+        const p2 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.5), MAT.pedra);
+        p2.position.set(2.4, 0.3, -1.8); g.add(p2);
+      }
+      if(r.tipo === 'anfibio'){
+        const agua = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, 0.1, 20), MAT.agua);
+        agua.position.y = 0.22;
+        g.add(agua);
+        for(const [px,pz] of [[-1.2,0.8],[1.0,-0.6],[0.2,1.8]]){
+          const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.35,0.35,0.04,8), MAT.folhas[0]);
+          pad.position.set(px, 0.27, pz); g.add(pad);
+        }
+      }
+    }
+
+    const lab = spriteTexto(`${cat.nome} · ${r.animais.length}/${cat.cap}`, 5.6, 1.4);
+    lab.position.set(0, r.tipo === 'aquario' ? 3.5 : 4.4, 0);
+    g.add(lab);
+
+    r.animais.forEach(a => {
+      const sp = spriteEmoji(a.e, 2.1);
+      g.add(sp);
+      const base = r.tipo === 'aquario' ? 0.9 + (a.s % 3)*0.5 : (r.tipo === 'ave' ? 2.0 : 1.15);
+      animSprites.push({sp, a, base, lim: limites(r.tipo)});
+    });
+
+    gCelulas.add(g);
+  });
+}
+
+function atualizarDestaque(){
+  limpar(gDestaque);
+  if(!sel) return;
+  const x = cX(sel.slot % COLS), z = cZ(Math.floor(sel.slot / COLS)), h = 4.3, L = 2*h + 0.3, m = MAT.destaque;
+  gDestaque.add(caixa(L, 0.3, 0.3, m, x, 0.25, z - h));
+  gDestaque.add(caixa(L, 0.3, 0.3, m, x, 0.25, z + h));
+  gDestaque.add(caixa(0.3, 0.3, L, m, x - h, 0.25, z));
+  gDestaque.add(caixa(0.3, 0.3, L, m, x + h, 0.25, z));
+}
+
+function reconstruirMundo(){
+  construirEstradas();
+  construirDecor();
+  construirCelulas();
+  atualizarDestaque();
+}
+
+/* ---------- Visitantes ---------- */
+function spawnVisitante(){
+  if(!recintos.length) return;
+  const animais = recintos.filter(r => !ehServico(r));
+  const com = animais.filter(r => r.animais.length);
+  const pool = com.length ? com : animais;
+  const pick = arr => arr[Math.floor(Math.random()*arr.length)];
+  const paradas = [];
+  if(pool.length) paradas.push(pick(pool));
+  const restos = recintos.filter(r => r.tipo === 'restaurante' || r.tipo === 'gelataria');
+  if(restos.length && Math.random() < 0.45) paradas.push(pick(restos));
+  const wcs = recintos.filter(r => r.tipo === 'wc');
+  if(wcs.length && Math.random() < 0.4) paradas.push(pick(wcs));
+  if(!paradas.length) return;
+
+  dinheiro += 15; ganhoTotal += 15; entradas++;
+  const primeira = paradas.shift();
+  const sp = criarPessoa();
+  gVis.add(sp);
+  visitantes.push({
+    sp, rota: caminho('G', noVisualizacao(primeira.slot)), k:0, t:0,
+    estado:'andar', tv:0, alvo:primeira, paradas,
+    vel: 4.5 + Math.random()*1.5,
+    off: [(Math.random()-.5)*1.2, (Math.random()-.5)*1.2],
+    px: null, pz: null, fase: 0, amp: 0, morto: false
+  });
+}
+
+function receber(v){
+  const r = v.alvo;
+  if(!r || !recintos.includes(r)) return;
+  const cat = CATS[r.tipo];
+  let g = 0;
+  if(cat.servico) g = cat.ganho;
+  else if(r.animais.length) g = Math.round(r.animais.reduce((s,a) => s + a.pop, 0) * 0.8);
+  dinheiro += g; ganhoTotal += g;
+}
+
+function irPara(v, p){
+  v.alvo = p;
+  v.rota = caminho(v.rota[v.rota.length-1], noVisualizacao(p.slot));
+  v.k = 0; v.t = 0; v.estado = 'andar';
+}
+function irSair(v){
+  const de = v.rota[Math.min(v.k, v.rota.length-1)];
+  v.alvo = null; v.estado = 'sair';
+  v.rota = caminho(de, 'G');
+  v.k = 0; v.t = 0;
+}
+function proximaParagem(v){
+  while(v.paradas.length){
+    const p = v.paradas.shift();
+    if(recintos.includes(p)){ irPara(v, p); return; }
+  }
+  irSair(v);
+}
+
+function posVisitante(v){
+  const a = posNo(v.rota[v.k]);
+  const b = v.k+1 < v.rota.length ? posNo(v.rota[v.k+1]) : a;
+  return {x: a.x + (b.x-a.x)*v.t + v.off[0], z: a.z + (b.z-a.z)*v.t + v.off[1]};
+}
+
+function atualizarVisitante(v, dt){
+  if(v.estado === 'andar' && (!v.alvo || !recintos.includes(v.alvo))) irSair(v);
+  if(v.estado === 'ver'){
+    v.tv -= dt;
+    if(v.tv <= 0){ receber(v); proximaParagem(v); }
+    return;
+  }
+  if(v.k >= v.rota.length-1){
+    if(v.estado === 'andar'){ v.estado = 'ver'; v.tv = 2.5 + Math.random()*2.5; }
+    else v.morto = true;
+    return;
+  }
+  const a = posNo(v.rota[v.k]), b = posNo(v.rota[v.k+1]);
+  const len = Math.hypot(b.x-a.x, b.z-a.z) || 1;
+  v.t += v.vel*dt/len;
+  if(v.t >= 1){ v.k++; v.t = 0; }
+}
+
+function atualizarVisitantes(dt){
+  for(const v of visitantes){
+    atualizarVisitante(v, dt);
+    if(v.morto) continue;
+    const p = posVisitante(v);
+    v.sp.position.set(p.x, 0, p.z);
+    let movendo = false;
+    if(v.px !== null){
+      const dx = p.x - v.px, dz = p.z - v.pz, d = Math.hypot(dx, dz);
+      if(d > 0.0005){
+        movendo = true;
+        v.sp.rotation.y = Math.atan2(dx, dz);
+        v.fase += d * 5;
+      }
+    }
+    v.amp += ((movendo ? 0.6 : 0) - v.amp) * 0.2;
+    v.px = p.x; v.pz = p.z;
+    v.sp.userData.pernas[0].rotation.x = Math.sin(v.fase) * v.amp;
+    v.sp.userData.pernas[1].rotation.x = -Math.sin(v.fase) * v.amp;
+  }
+  visitantes = visitantes.filter(v => {
+    if(v.morto){ gVis.remove(v.sp); return false; }
+    return true;
+  });
+}
+
+function atualizar(dt){
+  spawnT -= dt;
+  if(spawnT <= 0){
+    if(visitantes.length < 40) spawnVisitante();
+    spawnT = Math.max(1, 6 - rep()*0.03) * (0.7 + Math.random()*0.6);
+  }
+  atualizarVisitantes(dt);
+}
+
+/* ---------- Câmara e seleção ---------- */
+const cam = {yaw:0, pitch:0.85, dist:58, cz:0};
+const el = renderer.domElement;
+const ray = new THREE.Raycaster();
+const planoChao = new THREE.Plane(new THREE.Vector3(0,1,0), 0);
+const pontoChao = new THREE.Vector3();
+let arrastando = false, lx = 0, ly = 0, sx = 0, sy = 0, moveu = false;
+
+function slotNoPonto(clientX, clientY){
+  const rect = el.getBoundingClientRect();
+  const ndc = new THREE.Vector2(((clientX-rect.left)/rect.width)*2-1, -((clientY-rect.top)/rect.height)*2+1);
+  ray.setFromCamera(ndc, camera);
+  if(!ray.ray.intersectPlane(planoChao, pontoChao)) return null;
+  const c = Math.round((pontoChao.x - OX) / P);
+  const lin = Math.round(pontoChao.z / P);
+  if(c < 0 || c >= COLS || lin < 0) return null;
+  if(Math.abs(pontoChao.x - cX(c)) > 4.4 || Math.abs(pontoChao.z - cZ(lin)) > 4.4) return null;
+  return lin*COLS + c;
+}
+
+el.addEventListener('pointerdown', e => {
+  arrastando = true; moveu = false;
+  lx = sx = e.clientX; ly = sy = e.clientY;
+  el.setPointerCapture(e.pointerId);
+  el.style.cursor = 'grabbing';
+});
+el.addEventListener('pointermove', e => {
+  if(!arrastando) return;
+  if(Math.hypot(e.clientX-sx, e.clientY-sy) > 6) moveu = true;
+  cam.yaw -= (e.clientX - lx) * 0.006;
+  cam.pitch = clamp(cam.pitch + (e.clientY - ly) * 0.004, 0.3, 1.25);
+  lx = e.clientX; ly = e.clientY;
+});
+el.addEventListener('pointerup', e => {
+  arrastando = false; el.style.cursor = 'grab';
+  if(!moveu){
+    const slot = slotNoPonto(e.clientX, e.clientY);
+    selecionar(slot === null ? null : (recintos.find(x => x.slot === slot) || null));
+  }
+});
+el.addEventListener('pointercancel', () => { arrastando = false; el.style.cursor = 'grab'; });
+el.addEventListener('wheel', e => {
+  e.preventDefault();
+  cam.dist = clamp(cam.dist * (1 + e.deltaY*0.001), 14, 160);
+}, {passive:false});
+
+function redimensionar(){
+  const w = mapa.clientWidth, h = mapa.clientHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', redimensionar);
+
+/* ---------- Interface ---------- */
+function log(t){
+  eventos.unshift(t);
+  eventos = eventos.slice(0,6);
+  document.getElementById('log').innerHTML = eventos.map(e => `<li>${e}</li>`).join('');
+}
+function aviso(t){
+  const a = document.getElementById('aviso');
+  a.textContent = t; a.classList.add('on');
+  clearTimeout(avisoTimer);
+  avisoTimer = setTimeout(() => a.classList.remove('on'), 2400);
+}
+
+function selecionar(r){
+  sel = r || null;
+  confirmarApagar = false;
+  renderSel();
+}
+
+function motivoRecusa(r, a){
+  if(ehServico(r) || !aceita(r, a.c)) return `${CATS[r.tipo].nome} não aceita ${CAT_ANIMAIS[a.c].toLowerCase()}.`;
+  if(r.animais.length >= cap(r)) return 'Recinto cheio.';
+  if(r.animais.some(x => x.n === a.n)) return `Já há um ${a.n} neste recinto.`;
+  return null;
+}
+
+function adicionarAnimal(r, a){
+  if(dinheiro < a.preco){
+    aviso(`Faltam ${Math.ceil(a.preco - dinheiro)} € para comprar ${a.n}.`);
+    return false;
+  }
+  const motivo = motivoRecusa(r, a);
+  if(motivo){ aviso(motivo); return false; }
+  dinheiro -= a.preco;
+  const s = r.animais.length;
+  const animal = {e:a.e, n:a.n, pop:a.pop, preco:a.preco, s, ph:Math.random()*6,
+    x:SPOTS3[s][0], z:SPOTS3[s][1], tx:SPOTS3[s][0], tz:SPOTS3[s][1], tw:0,
+    vel: r.tipo === 'ave' ? 1.3 : 0.5 + Math.random()*0.6};
+  r.animais.push(animal);
+  ultimaCompra = {r, animal, preco:a.preco};
+  construirCelulas();
+  renderSel();
+  log(`Comprado: ${a.e} ${a.n} para ${CATS[r.tipo].nome} (−${a.preco} €)`);
+  return true;
+}
+
+function removerAnimal(r, animal){
+  const i = r.animais.indexOf(animal);
+  if(i < 0) return;
+  r.animais.splice(i, 1);
+  r.animais.forEach((x,k) => x.s = k);
+  dinheiro += animal.preco;
+  if(ultimaCompra && ultimaCompra.animal === animal) ultimaCompra = null;
+  construirCelulas();
+  renderSel();
+  log(`Removido: ${animal.e} ${animal.n} (+${animal.preco} €)`);
+}
+
+function desfazerUltimaCompra(){
+  if(!ultimaCompra){
+    aviso('Não há nenhuma compra recente para apagar.');
+    return;
+  }
+  const {r, animal} = ultimaCompra;
+  ultimaCompra = null;
+  if(recintos.includes(r)) removerAnimal(r, animal);
+}
+
+function apagarRecinto(r){
+  recintos = recintos.filter(x => x !== r);
+  visitantes.forEach(v => {
+    if(v.alvo === r) v.alvo = null;
+    v.paradas = v.paradas.filter(p => p !== r);
+  });
+  if(ultimaCompra && ultimaCompra.r === r) ultimaCompra = null;
+  sel = null; confirmarApagar = false;
+  reconstruirMundo();
+  renderSel();
+  log(`${CATS[r.tipo].nome} apagado (sem reembolso)`);
+}
+
+function renderSel(){
+  const vazio = document.getElementById('selVazio');
+  const box = document.getElementById('selConteudo');
+  if(!sel || !recintos.includes(sel)){
+    sel = null;
+    vazio.hidden = false; box.hidden = true;
+    atualizarDestaque();
+    return;
+  }
+  vazio.hidden = true; box.hidden = false;
+  const cat = CATS[sel.tipo];
+  const botaoApagar = `<div class="acoes"><button class="perigo" data-apagar="1">${confirmarApagar ? 'Confirmar: apagar este recinto' : 'Apagar recinto'}</button></div>`;
+  if(cat.servico){
+    box.innerHTML = `<p class="nota"><b>${cat.nome}</b> · Recinto ${sel.slot+1}</p><p class="nota">Cada visitante que para aqui paga ${cat.texto.replace(' por visita','')}.</p>${botaoApagar}`;
+    atualizarDestaque();
+    return;
+  }
+  const ocupados = sel.animais.map((a,i) =>
+    `<div class="item"><span class="em">${a.e}</span><div><b>${a.n}</b><br><small>${'★'.repeat(Math.ceil(a.pop/2))} · ${a.preco} €</small></div><button class="perigo-s" data-rem="${i}">Remover</button></div>`
+  ).join('') || '<p class="nota">Sem animais neste recinto.</p>';
+  const possiveis = ANIMAIS.map((a,i) => ({a,i}))
+    .filter(({a}) => aceita(sel, a.c) && !sel.animais.some(x => x.n === a.n));
+  const adicionar = sel.animais.length >= cap(sel)
+    ? '<p class="nota">Recinto cheio.</p>'
+    : (possiveis.length
+        ? `<div class="grade">${possiveis.map(({a,i}) => `<button data-add="${i}">${a.e} ${a.n}<b>${a.preco} €</b></button>`).join('')}</div>`
+        : '<p class="nota">Já tens todas as espécies disponíveis nesta categoria.</p>');
+  box.innerHTML =
+    `<p class="nota"><b>${cat.nome}</b> · ${sel.animais.length}/${cat.cap} · Recinto ${sel.slot+1}</p>` +
+    `<h3>Animais</h3>${ocupados}` +
+    `<h3>Adicionar</h3>${adicionar}` + botaoApagar;
+  atualizarDestaque();
+}
+
+document.getElementById('selConteudo').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if(!b || !sel) return;
+  if(b.dataset.rem !== undefined) removerAnimal(sel, sel.animais[+b.dataset.rem]);
+  else if(b.dataset.add !== undefined) adicionarAnimal(sel, ANIMAIS[+b.dataset.add]);
+  else if(b.dataset.apagar !== undefined){
+    if(!confirmarApagar){ confirmarApagar = true; renderSel(); return; }
+    apagarRecinto(sel);
+  }
+});
+
+function montarAbas(){
+  const box = document.getElementById('abas');
+  box.innerHTML = '';
+  Object.entries(CAT_ANIMAIS).forEach(([k,n]) => {
+    const b = document.createElement('button');
+    b.className = 'tab' + (k === abaAtiva ? ' on' : '');
+    b.textContent = n;
+    b.onclick = () => { abaAtiva = k; montarAbas(); montarLista(); };
+    box.appendChild(b);
+  });
+}
+function montarLista(){
+  const box = document.getElementById('lista');
+  box.innerHTML = ''; botoesLoja = [];
+  ANIMAIS.forEach((a,i) => {
+    if(a.c !== abaAtiva) return;
+    const d = document.createElement('div');
+    d.className = 'item';
+    d.innerHTML = `<span class="em">${a.e}</span><div><b>${a.n}</b><br><small>${'★'.repeat(Math.ceil(a.pop/2))} popularidade</small></div>`;
+    const b = document.createElement('button');
+    b.className = 'buy';
+    b.textContent = a.preco + ' €';
+    b.onclick = () => comprar(i);
+    d.appendChild(b);
+    box.appendChild(d);
+    botoesLoja.push({b, a});
+  });
+}
+function comprar(i){
+  const a = ANIMAIS[i];
+  const destino = (sel && !motivoRecusa(sel, a)) ? sel : recintos.find(r => !motivoRecusa(r, a));
+  if(!destino){
+    const aceitam = recintos.filter(r => !ehServico(r) && aceita(r, a.c));
+    if(!aceitam.length) aviso(a.c === 'peixe'
+      ? `Sem aquário. Constrói um aquário para ${a.n}.`
+      : `Sem recinto de ${CAT_ANIMAIS[a.c]}. Constrói um.`);
+    else if(aceitam.every(r => r.animais.length >= cap(r))) aviso(`Todos os recintos de ${CAT_ANIMAIS[a.c]} estão cheios.`);
+    else aviso(`Já tens um ${a.n} em todos os recintos disponíveis.`);
+    return;
+  }
+  adicionarAnimal(destino, a);
+}
+function montarBuilds(){
+  const box = document.getElementById('builds');
+  box.innerHTML = ''; buildBtns = [];
+  BUILD_KEYS.forEach(k => {
+    const b = document.createElement('button');
+    b.dataset.k = k;
+    b.onclick = () => construir(k);
+    box.appendChild(b);
+    buildBtns.push(b);
+  });
+}
+function construir(k){
+  const c = custoConstrucao(k);
+  if(dinheiro < c){
+    aviso(`Faltam ${Math.ceil(c - dinheiro)} € para construir.`);
+    return;
+  }
+  dinheiro -= c;
+  recintos.push({tipo:k, animais:[], slot:proximoSlot()});
+  reconstruirMundo();
+  log(`Construído: ${CATS[k].nome} (−${c} €)`);
+}
+function atualizarUI(){
+  document.getElementById('sDinheiro').textContent = Math.floor(dinheiro) + ' €';
+  document.getElementById('sVis').textContent = visitantes.length;
+  document.getElementById('sEnt').textContent = entradas;
+  document.getElementById('sRep').textContent = rep();
+  document.getElementById('sAn').textContent = recintos.reduce((s,r) => s + r.animais.length, 0);
+  document.getElementById('sTot').textContent = Math.floor(ganhoTotal) + ' €';
+  botoesLoja.forEach(({b,a}) => { b.disabled = dinheiro < a.preco; });
+  buildBtns.forEach(b => {
+    const k = b.dataset.k, c = custoConstrucao(k);
+    b.innerHTML = `<span>${CATS[k].nome}</span><b>${c} €</b>`;
+    b.disabled = dinheiro < c;
+  });
+  document.querySelectorAll('#selConteudo [data-add]').forEach(b => {
+    b.disabled = dinheiro < ANIMAIS[+b.dataset.add].preco;
+  });
+}
+
+window.addEventListener('keydown', e => {
+  if((e.key === 'a' || e.key === 'A') && !e.ctrlKey && !e.metaKey && !e.altKey) desfazerUltimaCompra();
+});
+
+/* ---------- Ciclo principal ---------- */
+function atualizarAnimais(dt, t){
+  for(const q of animSprites){
+    const a = q.a;
+    a.tw -= dt;
+    if(a.tw <= 0){
+      a.tx = (Math.random()*2-1) * q.lim.x;
+      a.tz = (Math.random()*2-1) * q.lim.z;
+      a.tw = 2 + Math.random()*4;
+    }
+    const dx = a.tx - a.x, dz = a.tz - a.z, d = Math.hypot(dx, dz);
+    if(d > 0.01){
+      const s = Math.min(d, a.vel*dt);
+      a.x += dx/d*s; a.z += dz/d*s;
+      q.sp.scale.x = Math.abs(q.sp.scale.x) * (dx < 0 ? -1 : 1);
+    }
+    q.sp.position.set(a.x, q.base + Math.sin(t/400 + a.ph)*0.12, a.z);
+  }
+}
+
+let ultimo = performance.now(), tUI = 0;
+function frame(t){
+  const dt = Math.min(.05, (t - ultimo)/1000);
+  ultimo = t;
+
+  atualizar(dt);
+  atualizarAnimais(dt, t);
+
+  for(const n of nuvens){
+    n.position.x += n.userData.vel * dt;
+    if(n.position.x > 320) n.position.x = -320;
+  }
+  for(const q of bando){
+    q.ang += q.vel * dt;
+    const s = t/600 + q.ph;
+    q.sp.position.set(q.cx + Math.cos(q.ang)*q.r, q.y + Math.sin(s)*0.6, q.cz + Math.sin(q.ang)*q.r);
+    const flap = 1 + 0.12*Math.sin(t/110 + q.ph);
+    q.sp.scale.set(2.2*flap, 2.2*(2 - flap), 1);
+  }
+
+  cam.cz += (rowsN()*6 - cam.cz) * 0.05;
+  const cp = Math.cos(cam.pitch);
+  camera.position.set(cam.dist*cp*Math.sin(cam.yaw), cam.dist*Math.sin(cam.pitch), cam.cz + cam.dist*cp*Math.cos(cam.yaw));
+  camera.lookAt(0, 0, cam.cz);
+  renderer.render(scene, camera);
+
+  tUI += dt;
+  if(tUI > .2){ tUI = 0; atualizarUI(); }
+  requestAnimationFrame(frame);
+}
+
+document.getElementById('rod').textContent =
+  `Catálogo com ${ANIMAIS.length} espécies, e o zoo não tem fim. Cada visitante paga entrada e dá gorjeta aos animais que vê.`;
+
+criarNuvens();
+criarBando();
+cam.cz = rowsN()*6;
+redimensionar();
+reconstruirMundo();
+montarAbas();
+montarLista();
+montarBuilds();
+renderSel();
+atualizarUI();
+log('Bem-vindo ao zoo! Clica num recinto para o gerir.');
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
