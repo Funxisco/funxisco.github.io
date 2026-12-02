@@ -195,6 +195,7 @@
     .game-art svg { width: 120px; height: 112px; overflow: visible; }
     .qix .game-art { color: #454b96; }
     .jumpingjack .game-art { color: #9c3d36; }
+    .catapultas .game-art { color: #88643c; }
 
     .letter h2 {
       margin: 7px 0 7px;
@@ -205,6 +206,7 @@
 
     .qix h2 { color: #383d7c; }
     .jumpingjack h2 { color: #8c3731; }
+    .catapultas h2 { color: #76552f; }
 
     .letter p {
       margin: 0 0 20px;
@@ -228,6 +230,7 @@
 
     .qix .play { color: #454b96; }
     .jumpingjack .play { color: #8c3731; }
+    .catapultas .play { color: #88643c; }
     .arrow { font-size: 1.1rem; transition: transform .2s ease; }
     .letter:hover .arrow, .letter:focus-visible .arrow { transform: translateX(4px); }
 
@@ -319,6 +322,23 @@
         </div>
         <h2>Jumping Jack</h2>
         <p>Faz o Jack saltar até ao topo</p>
+        <span class="play"><span>Abrir jogo</span><span class="arrow" aria-hidden="true">→</span></span>
+      </a>
+
+      <a class="letter catapultas" href="jogosdopai/catapultas/catapultas.html">
+        <div class="letter-top"><span>Um duelo para ti</span><span class="stamp" aria-hidden="true">✦</span></div>
+        <div class="game-art" aria-hidden="true">
+          <svg viewBox="0 0 120 112" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M9 88h102" stroke="#71905d" stroke-width="4" stroke-linecap="round"/>
+            <path d="M12 86 31 68l17 11 19-30 20 25 15-11 13 23H12Z" fill="#e1c18b" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+            <path d="m31 66 10-17m0 17 10-17m40 30 9-16m0 16 9-16" stroke="#704b2b" stroke-width="3" stroke-linecap="round"/>
+            <path d="m31 66 10-16 10 16m39 14 9-16 9 16" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/>
+            <circle cx="58" cy="35" r="3" fill="#47392e"/>
+            <path d="M52 32c3-4 7-6 12-6" stroke="#fff" stroke-width="1.5" stroke-dasharray="2 3" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <h2>Catapultas</h2>
+        <p>Lança pedras, abre crateras e vence o duelo.</p>
         <span class="play"><span>Abrir jogo</span><span class="arrow" aria-hidden="true">→</span></span>
       </a>
     </nav>

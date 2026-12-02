@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Catapult Duel</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #1b1714; color: #e9dcc7; font-family: Georgia, serif; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  canvas { width: min(96vw, 1000px); height: auto; border: 2px solid #3a2e25; background: #2b2a3a; touch-action: none; user-select: none; -webkit-user-select: none; }
+  p { margin: 10px; font-size: 15px; opacity: .75; }
+</style>
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-K55VS4TH"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
+</head>
+<body>
+<canvas id="c" width="800" height="450"></canvas>
+<p>Space or tap: lock the aim, then tap or press Space again to lock the power and fire.</p>
+<script>
+const W = 800, H = 450;
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const tc = document.createElement('canvas'); tc.width = W; tc.height = H;
+const tctx = tc.getContext('2d'), img = tctx.createImageData(W, H);
+const G = 0.12, COLORS = ['#e8604c', '#4aa3d8'];
+const SAND_PALETTES = [[205, 168, 108], [196, 153, 119], [204, 143, 129], [171, 151, 190], [124, 173, 187], [199, 181, 125]];
+const rnd = (a, b) => a + Math.random() * (b - a);
+
+let mask, shade, hole, cats, turn, state, tt, ang, pw, lockedAng, lockedPow, rock, boom, boomT, debris, winner, dirty, birds = [], birdTimer = 60, sandActive = false, sweepTick = 0, stars = [], skyHue = null, skyColors = [], sandColorIndex = -1, sandColor = SAND_PALETTES[0];
+
+function genTerrain() {
+  const N = 9, ys = [];
+  for (let i = 0; i < N; i++) ys.push(rnd(H * 0.45, H * 0.78));
+  const hgt = new Array(W);
+  for (let x = 0; x < W; x++) {
+    const f = x / (W - 1) * (N - 1), i = Math.floor(f), t = f - i;
+    const a = ys[Math.min(i, N - 1)], b = ys[Math.min(i + 1, N - 1)];
+    hgt[x] = a + (b - a) * (1 - Math.cos(t * Math.PI)) / 2;
+  }
+  // Flatten a pad under each catapult so the start is fair
+  for (const cx of [110, W - 110]) {
+    const hy = hgt[cx];
+    for (let x = cx - 40; x <= cx + 40; x++) if (x >= 0 && x < W) hgt[x] = hy;
+  }
+  mask = new Uint8Array(W * H); shade = new Uint8Array(W * H); hole = new Uint8Array(W * H);
+  for (let x = 0; x < W; x++)
+    for (let y = Math.round(hgt[x]); y < H; y++) {
+      const i = y * W + x; mask[i] = 1;
+      shade[i] = y >= H - 20 ? 3 : (y - hgt[x] < 5 ? 1 : 2); // 1 grass, 2 sand, 3 bedrock
+    }
+  sandActive = true; dirty = true;
+}
+
+function groundY(x) {
+  for (let y = 0; y < H; y++) if (mask[y * W + x]) return y;
+  return H;
+}
+function updateGround() { for (const c of cats) c.y = groundY(c.x); }
+
+function carve(cx, cy, R) {
+  const E = R + 15;
+  for (let y = Math.max(0, Math.floor(cy - E)); y <= Math.min(H - 1, Math.ceil(cy + E)); y++)
+    for (let x = Math.max(0, Math.floor(cx - E)); x <= Math.min(W - 1, Math.ceil(cx + E)); x++) {
+      const dx = x - cx, dy = y - cy;
+      const d2 = dx * dx + dy * dy;
+      if (d2 <= R * R || (d2 <= E * E && Math.random() < 0.6)) { mask[y * W + x] = 0; hole[y * W + x] = 1; }
+    }
+  dirty = true; sandActive = true;
+}
+
+function rebuild() {
+  const d = img.data;
+  for (let x = 0; x < W; x++) {
+    let s = -1;
+    for (let y = 0; y < H; y++) {
+      const i = y * W + x, p = i * 4;
+      if (mask[i]) {
+        const n = ((x * 31 + y * 17) & 7) - 3, sh = shade[i];
+        if (sh === 1) { d[p] = 88 + n; d[p + 1] = 150 + n; d[p + 2] = 70 + n; }
+        else if (sh === 3) { d[p] = 74 + n; d[p + 1] = 66 + n; d[p + 2] = 62 + n; }
+        else { d[p] = sandColor[0] + n; d[p + 1] = sandColor[1] + n; d[p + 2] = sandColor[2] + n; }
+        d[p + 3] = 255;
+      } else d[p + 3] = 0;
+    }
+  }
+  tctx.putImageData(img, 0, 0);
+  dirty = false;
+}
+
+function moveGrain(a, b) { if (hole[b]) { mask[a] = 0; shade[a] = 0; return; } mask[b] = 1; shade[b] = shade[a]; mask[a] = 0; shade[a] = 0; }
+
+// Loose terrain falls and slides like sand until it reaches a stable slope
+function settleSand() {
+  let moved = 0; sweepTick++;
+  for (let y = H - 2; y >= 0; y--) {
+    const dir = sweepTick & 1 ? 1 : -1;
+    for (let k = 0; k < W; k++) {
+      const x = dir > 0 ? k : W - 1 - k, i = y * W + x;
+      if (!mask[i] || shade[i] === 3) continue;
+      const below = i + W;
+      if (!mask[below]) { moveGrain(i, below); moved++; continue; }
+      const dl = x > 0 && !mask[below - 1], dr = x < W - 1 && !mask[below + 1];
+      if (dl || dr) {
+        const t = dl && dr ? (Math.random() < 0.5 ? below - 1 : below + 1) : dl ? below - 1 : below + 1;
+        moveGrain(i, t); moved++;
+      }
+    }
+  }
+  sandActive = moved > 0;
+  if (moved) dirty = true;
+}
+
+// Catapults fall when the ground under them is dug out, and tilt with the slope
+function catPhysics() {
+  for (const c of cats) {
+    const gl = groundY(c.x - 22), gr = groundY(c.x + 22), sup = Math.min(gl, gr);
+    c.tilt = Math.max(-0.5, Math.min(0.5, Math.atan2(gr - gl, 44)));
+    c.vy += G; c.y += c.vy;
+    if (c.y >= sup) { c.y = sup; c.vy = 0; }
+  }
+}
+
+function tipRaw(c, a) {
+  const r = a * Math.PI / 180;
+  return { x: c.x + c.dir * Math.cos(r) * 38, y: c.y - 30 - Math.sin(r) * 38 };
+}
+
+function tipOf(c, a) {
+  const p = tipRaw(c, a), dx = p.x - c.x, dy = p.y - c.y, t = c.tilt || 0;
+  return { x: c.x + dx * Math.cos(t) - dy * Math.sin(t), y: c.y + dx * Math.sin(t) + dy * Math.cos(t) };
+}
+
+function fire() {
+  const c = cats[turn], p = tipOf(c, lockedAng), a = lockedAng * Math.PI / 180, v = lockedPow * 0.11;
+  c.ang = lockedAng;
+  rock = { x: p.x, y: p.y, vx: Math.cos(a) * v * c.dir, vy: -Math.sin(a) * v, trail: [] };
+  state = 'fly';
+}
+
+function explode(x, y, hit) {
+  boom = { x, y, hit }; boomT = 0; state = 'boom';
+  carve(x, y, 36);
+  carve(x, y + 19, 26);
+  for (let i = 0; i < 70; i++)
+    debris.push({ x, y, vx: rnd(-7, 7), vy: rnd(-11, 1), life: rnd(35, 75), c: Math.random() < .5 ? '#6b4a2b' : '#4f8a3c' });
+}
+
+function stepRock() {
+  const r = rock, e = cats[1 - turn];
+  r.vy += G; r.x += r.vx; r.y += r.vy;
+  r.trail.push([r.x, r.y]); if (r.trail.length > 40) r.trail.shift();
+  for (const b of birds) if (!b.dead && Math.hypot(r.x - b.x, r.y - b.y) < 14) killBird(b);
+  if (Math.hypot(r.x - e.x, r.y - (e.y - 14)) < 22) return explode(r.x, r.y, true);
+  if (r.x < -60 || r.x > W + 60 || r.y > H + 60) { boom = null; boomT = 0; state = 'boom'; return; }
+  const xi = Math.round(r.x), yi = Math.round(r.y);
+  if (xi >= 0 && xi < W && yi >= 0 && yi < H && mask[yi * W + xi]) explode(r.x, r.y, false);
+}
+
+function afterBoom() {
+  if (boom && boom.hit) { state = 'over'; winner = turn; return; }
+  turn = 1 - turn; state = 'aim';
+}
+
+function newGame() {
+  genTerrain();
+  sandColorIndex = sandColorIndex < 0
+    ? Math.floor(Math.random() * SAND_PALETTES.length)
+    : (sandColorIndex + 1 + Math.floor(Math.random() * (SAND_PALETTES.length - 1))) % SAND_PALETTES.length;
+  sandColor = SAND_PALETTES[sandColorIndex];
+  skyHue = skyHue === null ? Math.floor(Math.random() * 360) : (skyHue + 45 + Math.floor(Math.random() * 271)) % 360;
+  skyColors = [
+    `hsl(${skyHue} 55% 9%)`,
+    `hsl(${(skyHue + 28) % 360} 48% 24%)`,
+    `hsl(${(skyHue + 48) % 360} 42% 40%)`
+  ];
+  stars = Array.from({ length: 110 }, () => ({
+    x: rnd(0, W), y: rnd(0, H * 0.55), radius: rnd(0.6, 1.6), alpha: rnd(0.5, 1)
+  }));
+  cats = [{ x: 110, dir: 1, y: 0, ang: 45, vy: 0, tilt: 0 }, { x: W - 110, dir: -1, y: 0, ang: 45, vy: 0, tilt: 0 }];
+  updateGround();
+  turn = 0; state = 'aim'; tt = 0; ang = 45; pw = 60;
+  rock = null; boom = null; debris = []; birds = []; birdTimer = 60;
+}
+
+function press() {
+  if (state === 'aim') { lockedAng = ang; cats[turn].ang = ang; state = 'power'; }
+  else if (state === 'power') { lockedPow = pw; fire(); }
+  else if (state === 'over') newGame();
+}
+addEventListener('keydown', e => {
+  if (e.code !== 'Space') return;
+  e.preventDefault();
+  if (!e.repeat) press();
+});
+addEventListener('pointerdown', e => { e.preventDefault(); press(); });
+
+// Birds cross the sky; a rock that hits one kills it and it drops to the ground
+function spawnBird() {
+  const dir = Math.random() < 0.5 ? 1 : -1;
+  birds.push({ x: dir > 0 ? -30 : W + 30, y: rnd(30, 170), vx: dir * rnd(0.8, 1.6), ph: rnd(0, 6), dead: false, vy: 0, rest: 0 });
+}
+
+function killBird(b) {
+  b.dead = true; b.vy = 0; b.rest = 0;
+  for (let i = 0; i < 12; i++) debris.push({ x: b.x, y: b.y, vx: rnd(-2, 2), vy: rnd(-3, 0), life: rnd(25, 45), c: '#f4f1ea' });
+}
+
+function updateBirds() {
+  if (--birdTimer <= 0) { spawnBird(); birdTimer = rnd(150, 300); }
+  for (const b of birds) {
+    b.ph += 0.2;
+    if (!b.dead) { b.x += b.vx; b.y += Math.sin(b.ph * 0.5) * 0.3; continue; }
+    const gy = groundY(Math.max(0, Math.min(W - 1, Math.round(b.x)))) - 6;
+    if (b.y < gy) { b.vy += G * 0.6; b.y = Math.min(gy, b.y + b.vy); }
+    else { b.y = gy; b.vy = 0; b.rest++; }
+  }
+  birds = birds.filter(b => b.dead ? b.rest < 240 : b.x > -40 && b.x < W + 40);
+}
+
+function drawBirds() {
+  for (const b of birds) {
+    ctx.save(); ctx.translate(b.x, b.y);
+    if (b.vx < 0) ctx.scale(-1, 1);
+    if (b.dead) ctx.rotate(Math.PI);
+    const flap = b.dead ? 0 : Math.sin(b.ph) * 6;
+    ctx.fillStyle = '#1d1d25';
+    ctx.beginPath(); ctx.ellipse(0, 0, 8, 4.5, 0, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(-7, 0); ctx.lineTo(-14, -3); ctx.lineTo(-13, 2); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(-2, -2); ctx.lineTo(3, -7 + flap); ctx.lineTo(5, -1); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+}
+
+function drawSky() {
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, skyColors[0]); g.addColorStop(0.6, skyColors[1]); g.addColorStop(1, skyColors[2]);
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  for (const star of stars) {
+    ctx.globalAlpha = star.alpha;
+    ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.arc(star.x, star.y, star.radius, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawCat(c, i) {
+  ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(c.tilt || 0); ctx.translate(-c.x, -c.y);
+  const col = COLORS[i], px = c.x, py = c.y - 30;
+  ctx.fillStyle = '#5a3d22'; ctx.fillRect(c.x - 26, c.y - 12, 52, 12);
+  ctx.fillStyle = '#222';
+  ctx.beginPath(); ctx.arc(c.x - 18, c.y - 3, 6, 0, 7); ctx.arc(c.x + 18, c.y - 3, 6, 0, 7); ctx.fill();
+  ctx.fillStyle = '#6b4a2b'; ctx.fillRect(c.x - 3, py, 6, c.y - 12 - py);
+  ctx.fillStyle = col; ctx.fillRect(px - 1, py - 22, 2, 22); ctx.fillRect(px + 1, py - 22, 12, 7);
+  const t = tipRaw(c, c.ang);
+  ctx.strokeStyle = '#8b5a2b'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(t.x, t.y); ctx.stroke();
+  ctx.fillStyle = '#333'; ctx.beginPath(); ctx.arc(t.x, t.y, 5, 0, 7); ctx.fill();
+  ctx.restore();
+}
+
+function drawPreview() {
+  const c = cats[turn], p = tipOf(c, lockedAng), a = lockedAng * Math.PI / 180, v = pw * 0.11;
+  let x = p.x, y = p.y, vx = Math.cos(a) * v * c.dir, vy = -Math.sin(a) * v;
+  ctx.fillStyle = 'rgba(255,255,255,.75)';
+  for (let i = 0; i < 200; i++) {
+    vy += G; x += vx; y += vy;
+    if (i % 6 === 0) ctx.fillRect(x, y, 2, 2);
+    if (y > H || x < 0 || x > W) break;
+  }
+}
+
+function drawMeter(label, val, min, max) {
+  const bx = W / 2 - 110, by = 14, bw = 220, bh = 14;
+  ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillRect(bx - 4, by - 4, bw + 8, bh + 8);
+  ctx.fillStyle = '#3a2e25'; ctx.fillRect(bx, by, bw, bh);
+  ctx.fillStyle = '#f1b77a'; ctx.fillRect(bx, by, bw * (val - min) / (max - min), bh);
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 13px Georgia';
+  ctx.textAlign = 'center'; ctx.fillText(label, W / 2, by + bh + 22); ctx.textAlign = 'left';
+}
+
+function draw() {
+  drawSky();
+  ctx.drawImage(tc, 0, 0);
+  cats.forEach((c, i) => drawCat(c, i));
+  drawBirds();
+  if (state === 'power') drawPreview();
+  if (rock) {
+    ctx.fillStyle = 'rgba(255,255,255,.35)';
+    for (const [x, y] of rock.trail) ctx.fillRect(x - 1, y - 1, 2, 2);
+    if (state === 'fly') { ctx.fillStyle = '#ddd'; ctx.beginPath(); ctx.arc(rock.x, rock.y, 4, 0, 7); ctx.fill(); }
+  }
+  if (boom) {
+    const t = boomT / 24;
+    ctx.globalAlpha = 1 - t;
+    ctx.strokeStyle = '#ffb347'; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.arc(boom.x, boom.y, 36 * (0.5 + t), 0, 7); ctx.stroke();
+    ctx.globalAlpha = 1;
+    if (boom.hit && boomT < 40) {
+      ctx.fillStyle = '#ffd27a'; ctx.font = 'bold 28px Georgia'; ctx.textAlign = 'center';
+      ctx.fillText('DIRECT HIT!', boom.x, boom.y - 40); ctx.textAlign = 'left';
+    }
+  }
+  for (const d of debris) { ctx.fillStyle = d.c; ctx.fillRect(d.x, d.y, 3, 3); }
+
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 16px Georgia';
+  if (state === 'over') {
+    ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = COLORS[winner]; ctx.font = 'bold 40px Georgia'; ctx.textAlign = 'center';
+    ctx.fillText(`Player ${winner + 1} wins!`, W / 2, H / 2 - 10);
+    ctx.fillStyle = '#fff'; ctx.font = '18px Georgia';
+    ctx.fillText('Press SPACE to play again', W / 2, H / 2 + 28); ctx.textAlign = 'left';
+  } else {
+    ctx.fillStyle = COLORS[turn]; ctx.fillText(`Player ${turn + 1}'s turn`, 14, 28);
+    if (state === 'aim') drawMeter(`ANGLE ${Math.round(ang)}°`, ang, 15, 80);
+    if (state === 'power') drawMeter(`POWER ${Math.round(pw)}`, pw, 20, 100);
+  }
+}
+
+function frame() {
+  if (state === 'aim' || state === 'power') {
+    tt += 0.045;
+    const v = 0.5 + 0.5 * Math.sin(tt);
+    if (state === 'aim') { ang = 15 + 65 * v; cats[turn].ang = ang; }
+    else pw = 20 + 80 * v;
+  }
+  if (state === 'fly') stepRock();
+  if (state === 'boom') { boomT++; if (boomT >= 24) afterBoom(); }
+  for (const d of debris) { d.vy += G * 0.8; d.x += d.vx; d.y += d.vy; d.life--; }
+  debris = debris.filter(d => d.life > 0 && d.y < H);
+  if (sandActive) settleSand();
+  catPhysics();
+  updateBirds();
+  if (dirty) rebuild();
+  draw();
+  requestAnimationFrame(frame);
+}
+
+newGame();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
