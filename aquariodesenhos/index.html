@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:search" content="Jogo de desenho onde o teu desenho é solto num aquário animado, onde nada como um peixe. Desenhas, carregas em A e o desenho passa a nadar na água.">
+<title>Aquário de Desenhos</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #052a3f; font-family: system-ui, -apple-system, sans-serif; }
+  canvas#aq { position: fixed; inset: 0; width: 100%; height: 100%; }
+  #paper { position: fixed; inset: 0; background: #fffdf7; display: none; touch-action: none; }
+  #paper.on { display: block; }
+  #draw { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+  #bar {
+    position: absolute; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
+    display: flex; gap: 10px; align-items: center; justify-content: center; flex-wrap: wrap;
+    background: rgba(255,255,255,.92); padding: 10px 14px; border-radius: 18px;
+    box-shadow: 0 4px 18px rgba(0,0,0,.18); max-width: 94vw;
+  }
+  .swatches { display: flex; gap: 6px; }
+  .sw { width: 26px; height: 26px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.2); cursor: pointer; }
+  .sw.sel { box-shadow: 0 0 0 3px #333; }
+  input[type=range] { width: 100px; }
+  button {
+    font: inherit; font-weight: 600; border: 0; border-radius: 999px; padding: 10px 16px; cursor: pointer;
+    background: #0b6e99; color: #fff;
+  }
+  button.ghost { background: #e5e7eb; color: #222; }
+  #fab {
+    position: fixed; right: 18px; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); display: none;
+    background: #f59e0b; color: #1f2937; box-shadow: 0 4px 14px rgba(0,0,0,.3); font-size: 16px;
+  }
+  #hint {
+    position: fixed; top: calc(14px + env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%);
+    color: #fff; background: rgba(0,0,0,.35); padding: 8px 14px; border-radius: 12px; font-size: 15px;
+    pointer-events: none; white-space: nowrap; z-index: 20;
+  }
+  #hint.dark { color: #333; background: rgba(0,0,0,.06); }
+  #scenebtn {
+    position: fixed; left: 18px; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); display: none;
+    box-shadow: 0 4px 14px rgba(0,0,0,.3); font-size: 16px;
+  }
+</style>
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-K55VS4TH"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
+</head>
+<body>
+
+<canvas id="aq"></canvas>
+
+<div id="paper" class="on">
+  <canvas id="draw"></canvas>
+  <div id="bar">
+    <div class="swatches" id="swatches"></div>
+    <input type="range" id="size" min="2" max="30" value="8" aria-label="Espessura">
+    <button class="ghost" id="clear">Limpar</button>
+    <button id="release">Soltar no aquário (A)</button>
+  </div>
+</div>
+
+<button id="fab">✏️ Novo desenho (D)</button>
+<button id="scenebtn">🎨 Cenário</button>
+<div id="hint" class="dark"></div>
+
+<script>
+const aq = document.getElementById('aq'), actx = aq.getContext('2d');
+const draw = document.getElementById('draw'), dctx = draw.getContext('2d');
+const paper = document.getElementById('paper'), hint = document.getElementById('hint'), fab = document.getElementById('fab');
+
+let W, H, dpr;
+let weeds = [];
+const fish = [], bubbles = [];
+let color = '#2563eb', size = 8, drawingNow = false, last = null, paperOn = true, hintTimer;
+
+const COLORS = ['#111827', '#dc2626', '#f97316', '#facc15', '#16a34a', '#2563eb', '#9333ea', '#db2777'];
+
+const SCENES = [
+  { name: 'Oceano', top: '#5ac8e8', mid: '#1a7fa8', bot: '#063b5a', sand: '#d9c08a', weeds: ['#2e8b57', '#3cb371', '#1f6f4a'], rays: 'rgba(255,255,255,0.06)', stars: false },
+  { name: 'Lagoa', top: '#b8f0a8', mid: '#3fae7a', bot: '#124d38', sand: '#c9c48a', weeds: ['#4caf50', '#8bc34a', '#2e7d32'], rays: 'rgba(255,255,200,0.08)', stars: false },
+  { name: 'Coral', top: '#8ee3e0', mid: '#2d8fa0', bot: '#1b3f7a', sand: '#f2c6a0', weeds: ['#ff6f91', '#ff9671', '#ffc75f'], rays: 'rgba(255,255,255,0.05)', stars: false },
+  { name: 'Noite', top: '#1d2b64', mid: '#0f1a40', bot: '#050812', sand: '#3a3550', weeds: ['#1b4d3e', '#245f4c', '#163c30'], rays: 'rgba(160,190,255,0.04)', stars: true },
+];
+let sceneIdx = 0;
+const STARS = Array.from({ length: 90 }, () => ({ x: Math.random(), y: Math.random() * 0.7, p: Math.random() * 6 }));
+
+function makeWeeds() {
+  weeds = [];
+  const n = Math.max(6, Math.round(W / 140));
+  for (let i = 0; i < n; i++) {
+    weeds.push({ x: Math.random() * W, h: 90 + Math.random() * 130, ph: Math.random() * 6,
+                 ci: i % 3, lw: 6 + Math.random() * 4 });
+  }
+}
+
+function resize() {
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight;
+  const tmp = document.createElement('canvas');
+  tmp.width = draw.width; tmp.height = draw.height;
+  tmp.getContext('2d').drawImage(draw, 0, 0);
+  aq.width = W * dpr; aq.height = H * dpr;
+  draw.width = W * dpr; draw.height = H * dpr;
+  dctx.drawImage(tmp, 0, 0, draw.width, draw.height);
+  actx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  dctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  makeWeeds();
+}
+
+// ---------- Desenho ----------
+function pos(e) {
+  const r = draw.getBoundingClientRect();
+  return { x: e.clientX - r.left, y: e.clientY - r.top };
+}
+function strokeStyle() {
+  dctx.strokeStyle = color; dctx.fillStyle = color; dctx.lineWidth = size;
+  dctx.lineCap = 'round'; dctx.lineJoin = 'round';
+}
+draw.addEventListener('pointerdown', e => {
+  drawingNow = true; draw.setPointerCapture(e.pointerId);
+  last = pos(e); strokeStyle();
+  dctx.beginPath(); dctx.arc(last.x, last.y, size / 2, 0, Math.PI * 2); dctx.fill();
+});
+draw.addEventListener('pointermove', e => {
+  if (!drawingNow) return;
+  const p = pos(e); strokeStyle();
+  dctx.beginPath(); dctx.moveTo(last.x, last.y); dctx.lineTo(p.x, p.y); dctx.stroke();
+  last = p;
+});
+['pointerup', 'pointercancel'].forEach(t => draw.addEventListener(t, () => drawingNow = false));
+
+// Paleta
+const swWrap = document.getElementById('swatches');
+COLORS.forEach((c, i) => {
+  const b = document.createElement('div');
+  b.className = 'sw' + (i === 5 ? ' sel' : '');
+  b.style.background = c;
+  b.onclick = () => {
+    color = c;
+    document.querySelectorAll('.sw').forEach(s => s.classList.remove('sel'));
+    b.classList.add('sel');
+  };
+  swWrap.appendChild(b);
+});
+document.getElementById('size').oninput = e => size = +e.target.value;
+document.getElementById('clear').onclick = () => dctx.clearRect(0, 0, draw.width, draw.height);
+
+// ---------- Soltar o desenho no aquário ----------
+function release() {
+  if (!paperOn) return;
+  const cw = draw.width, ch = draw.height;
+  const d = dctx.getImageData(0, 0, cw, ch).data;
+  let x0 = cw, y0 = ch, x1 = -1, y1 = -1;
+  for (let y = 0; y < ch; y++) {
+    for (let x = 0; x < cw; x++) {
+      if (d[(y * cw + x) * 4 + 3] > 0) {
+        if (x < x0) x0 = x; if (x > x1) x1 = x;
+        if (y < y0) y0 = y; if (y > y1) y1 = y;
+      }
+    }
+  }
+  if (x1 < 0) { flash('Desenha primeiro! ✏️'); return; }
+
+  const pad = 12 * dpr;
+  x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad);
+  x1 = Math.min(cw - 1, x1 + pad); y1 = Math.min(ch - 1, y1 + pad);
+  const w = x1 - x0 + 1, h = y1 - y0 + 1;
+  const k = Math.min(1, 240 * dpr / Math.max(w, h));
+  const sw = Math.round(w * k), sh = Math.round(h * k);
+
+  const spr = document.createElement('canvas');
+  spr.width = sw; spr.height = sh;
+  spr.getContext('2d').drawImage(draw, x0, y0, w, h, 0, 0, sw, sh);
+
+  fish.push({
+    img: spr, w: sw / dpr, h: sh / dpr,
+    x: W * (0.2 + 0.6 * Math.random()), y: H * (0.3 + 0.3 * Math.random()),
+    vx: (Math.random() < 0.5 ? -1 : 1) * (0.5 + Math.random() * 0.8),
+    ph: Math.random() * 6, born: performance.now() / 1000
+  });
+  if (fish.length > 30) fish.shift();
+
+  dctx.clearRect(0, 0, cw, ch);
+  closePaper();
+  flash('Já está no aquário! 🐠');
+}
+
+function openPaper() {
+  paperOn = true;
+  paper.classList.add('on');
+  fab.style.display = 'none';
+  document.getElementById('scenebtn').style.display = 'none';
+  hint.classList.add('dark');
+  modeHint();
+}
+function closePaper() {
+  paperOn = false;
+  paper.classList.remove('on');
+  fab.style.display = 'block';
+  document.getElementById('scenebtn').style.display = 'block';
+  hint.classList.remove('dark');
+  modeHint();
+}
+function modeHint() {
+  hint.textContent = paperOn
+    ? 'Desenha qualquer coisa e carrega em A para soltar no aquário'
+    : 'Carrega em D (ou no botão) para desenhar outro';
+}
+function flash(msg) {
+  hint.textContent = msg;
+  clearTimeout(hintTimer);
+  hintTimer = setTimeout(modeHint, 1800);
+}
+
+document.getElementById('release').onclick = release;
+fab.onclick = openPaper;
+document.addEventListener('keydown', e => {
+  if (e.repeat) return;
+  const k = e.key.toLowerCase();
+  if (k === 'a') release();
+  else if (k === 'd' && !paperOn) openPaper();
+});
+
+// Clicar num peixe remove-o do aquário
+aq.addEventListener('pointerdown', e => {
+  if (paperOn) return;
+  const r = aq.getBoundingClientRect();
+  const x = e.clientX - r.left, y = e.clientY - r.top;
+  for (let i = fish.length - 1; i >= 0; i--) {
+    const f = fish[i];
+    if (Math.abs(x - f.x) < f.w / 2 + 6 && Math.abs(y - f.y) < f.h / 2 + 6) {
+      fish.splice(i, 1);
+      for (let k = 0; k < 6; k++) bubbles.push({ x: f.x + (Math.random() - 0.5) * f.w, y: f.y, r: 2 + Math.random() * 4, s: 0.8 + Math.random() });
+      flash('Peixe removido 🫧');
+      return;
+    }
+  }
+});
+document.getElementById('scenebtn').onclick = () => {
+  sceneIdx = (sceneIdx + 1) % SCENES.length;
+  flash('Cenário: ' + SCENES[sceneIdx].name);
+};
+
+// ---------- Aquário ----------
+function drawWater(t) {
+  const S = SCENES[sceneIdx];
+  const g = actx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, S.top); g.addColorStop(0.6, S.mid); g.addColorStop(1, S.bot);
+  actx.fillStyle = g;
+  actx.fillRect(0, 0, W, H);
+
+  if (S.stars) {
+    actx.fillStyle = '#fff';
+    for (const s of STARS) {
+      actx.globalAlpha = 0.5 + 0.5 * Math.sin(t * 2 + s.p);
+      actx.beginPath(); actx.arc(s.x * W, s.y * H, 1.2, 0, Math.PI * 2); actx.fill();
+    }
+    actx.globalAlpha = 1;
+  }
+
+  // raios de luz
+  actx.fillStyle = S.rays;
+  for (let i = 0; i < 6; i++) {
+    const x = W * (i + 0.5) / 6 + Math.sin(t * 0.3 + i) * 40;
+    actx.beginPath();
+    actx.moveTo(x - 30, 0); actx.lineTo(x + 30, 0);
+    actx.lineTo(x + 140, H); actx.lineTo(x - 140, H);
+    actx.fill();
+  }
+
+  // areia
+  actx.fillStyle = S.sand;
+  actx.beginPath();
+  actx.moveTo(0, H - 40);
+  for (let x = 0; x <= W; x += 40) actx.lineTo(x, H - 40 + Math.sin(x * 0.02) * 6);
+  actx.lineTo(W, H); actx.lineTo(0, H);
+  actx.fill();
+
+  // algas
+  for (const w of weeds) {
+    const sway = Math.sin(t * 1.2 + w.ph) * 25;
+    actx.strokeStyle = S.weeds[w.ci]; actx.lineWidth = w.lw; actx.lineCap = 'round';
+    actx.beginPath();
+    actx.moveTo(w.x, H - 40);
+    actx.quadraticCurveTo(w.x + sway * 0.5, H - 40 - w.h * 0.6, w.x + sway, H - 40 - w.h);
+    actx.stroke();
+  }
+}
+
+function frame(ms) {
+  const t = ms / 1000;
+  drawWater(t);
+
+  // bolhas
+  if (Math.random() < 0.04) bubbles.push({ x: Math.random() * W, y: H - 40, r: 2 + Math.random() * 5, s: 0.6 + Math.random() * 1.2 });
+  for (let i = bubbles.length - 1; i >= 0; i--) {
+    const b = bubbles[i];
+    b.y -= b.s; b.x += Math.sin(t * 2 + b.r) * 0.3;
+    if (b.y < -10) { bubbles.splice(i, 1); continue; }
+    actx.strokeStyle = 'rgba(255,255,255,.6)'; actx.lineWidth = 1.5;
+    actx.beginPath(); actx.arc(b.x, b.y, b.r, 0, Math.PI * 2); actx.stroke();
+  }
+
+  // desenhos a nadar
+  for (const f of fish) {
+    f.x += f.vx;
+    f.y += Math.sin(t * 0.8 + f.ph) * 0.6;
+    if (f.x < f.w / 2 + 10) { f.x = f.w / 2 + 10; f.vx = Math.abs(f.vx); }
+    if (f.x > W - f.w / 2 - 10) { f.x = W - f.w / 2 - 10; f.vx = -Math.abs(f.vx); }
+    f.y = Math.max(f.h / 2 + 10, Math.min(H - 80 - f.h / 2, f.y));
+
+    const s = Math.max(0, Math.min(1, (t - f.born) / 0.6));
+    const e = 1 - Math.pow(1 - s, 3);
+
+    actx.save();
+    actx.translate(f.x, f.y);
+    actx.scale((f.vx < 0 ? -1 : 1) * e, e);
+    actx.rotate(Math.sin(t * 4 + f.ph) * 0.12);
+    actx.drawImage(f.img, -f.w / 2, -f.h / 2, f.w, f.h);
+    actx.restore();
+  }
+
+  requestAnimationFrame(frame);
+}
+
+window.addEventListener('resize', resize);
+resize();
+openPaper();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
