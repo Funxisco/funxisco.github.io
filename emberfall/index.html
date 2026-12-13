@@ -275,6 +275,7 @@ let elapsed = 0;
 const WALL = 42;
 let room = null;      // {w,h,pillars,doorOpen,doorX,doorW,cleared}
 let enemies = [];
+let pendingSpawns = [];   // inimigos criados durante um abate (ex.: divisão do Husk)
 let projectiles = [];
 let particles = [];
 let camera = {x:0,y:0};
@@ -429,9 +430,24 @@ function enterRoom(d, first){
   player.y = room.h - WALL - 60;
   if(!first){ /* keep stats */ }
   enemies = [];
+  pendingSpawns = [];
   projectiles = [];
   spawnWave(d);
   document.getElementById('depthNum').textContent = d;
+}
+
+// Tipos disponíveis por profundidade, com peso (mais peso = mais comum)
+function pickEnemyType(d){
+  const pool = [['wraith',4]];
+  if(d>=2) pool.push(['archer',2.5]);
+  if(d>=3) pool.push(['imp',2.5],['cinder',1.6]);
+  if(d>=4) pool.push(['brute',1.5]);
+  if(d>=5) pool.push(['husk',1]);
+  if(d>=6) pool.push(['wisp',1.3]);
+  const total = pool.reduce((s,p)=>s+p[1],0);
+  let r = Math.random()*total;
+  for(const [t,w] of pool){ if((r-=w)<0) return t; }
+  return 'wraith';
 }
 
 function spawnWave(d){
@@ -459,10 +475,7 @@ function spawnWave(d){
   document.getElementById('depthLabel').textContent = 'PROFUNDIDADE';
   const count = clamp(2 + Math.floor(d*0.85), 2, 11);
   for(let i=0;i<count;i++){
-    let type = 'wraith';
-    const roll = Math.random();
-    if(d>=2 && roll<0.32) type='archer';
-    if(d>=4 && roll>0.82) type='brute';
+    const type = pickEnemyType(d);
     let x,y,tries=0;
     do{
       x = rand(WALL+60, room.w-WALL-60);
@@ -470,6 +483,13 @@ function spawnWave(d){
       tries++;
     } while((dist(x,y,player.x,player.y)<220 || pillarOverlap(x,y,30)) && tries<30);
     enemies.push(makeEnemy(type, x, y, d));
+    if(type==='imp'){ // os Imps vêm em bando
+      for(let k=0;k<2;k++){
+        const px = clamp(x+rand(-44,44), WALL+20, room.w-WALL-20);
+        const py = clamp(y+rand(-44,44), WALL+20, room.h*0.6);
+        if(!pillarOverlap(px,py,12)) enemies.push(makeEnemy('imp', px, py, d));
+      }
+    }
   }
 }
 
@@ -505,6 +525,22 @@ function makeEnemy(type, x, y, d){
   if(type==='brute'){
     return { type, x, y, r:24, hp:70*scale, maxHp:70*scale, speed:95, dmg:22*scale,
       state:'chase', timer:rand(0,1), facing:0, hitFlash:0, atkRange:60, windup:0.55 };
+  }
+  if(type==='imp'){ // rápido, frágil, em bando
+    return { type, x, y, r:11, hp:14*scale, maxHp:14*scale, speed:205, dmg:7*scale,
+      state:'chase', timer:rand(0,0.5), facing:0, hitFlash:0, atkRange:26, windup:0.2 };
+  }
+  if(type==='husk'){ // lento e blindado; ao morrer divide-se em Imps
+    return { type, x, y, r:26, hp:120*scale, maxHp:120*scale, speed:62, dmg:20*scale,
+      state:'chase', timer:rand(0,1), facing:0, hitFlash:0, atkRange:54, windup:0.75 };
+  }
+  if(type==='cinder'){ // conjurador à distância; dispara um leque de três brasas
+    return { type, x, y, r:15, hp:24*scale, maxHp:24*scale, speed:115, dmg:9*scale,
+      state:'chase', timer:rand(0.5,1.2), facing:0, hitFlash:0, prefDist:300, shootRange:400 };
+  }
+  if(type==='wisp'){ // espírito que flutua em curvas e não é travado pelos pilares
+    return { type, x, y, r:13, hp:18*scale, maxHp:18*scale, speed:105, dmg:9*scale,
+      state:'chase', timer:0, facing:0, hitFlash:0, flies:true, phase:rand(0,TAU), touchCd:0 };
   }
   return { type, x, y, r:16, hp:32*scale, maxHp:32*scale, speed:150, dmg:12*scale,
     state:'chase', timer:rand(0,1), facing:0, hitFlash:0, atkRange:46, windup:0.32 };
@@ -594,6 +630,13 @@ function damageEnemy(en, dmg, isCrit){
 function killEnemy(en){
   en.dead = true;
   kills++;
+  if(en.type==='husk'){
+    for(const off of [-22,22]){
+      const sx = clamp(en.x+off, WALL+14, room.w-WALL-14);
+      pendingSpawns.push(makeEnemy('imp', sx, en.y, depth));
+    }
+    spawnText(en.x, en.y-30, 'DIVIDE-SE!', '#e07036', 14);
+  }
   spawnParticles(en.x, en.y, en.type==='boss'?'#eec468':'#9c3226', en.type==='boss'?48:20, 220, 0.7, en.type==='boss'?8:5);
   if(en.type==='boss') spawnText(en.x,en.y-70,'BOSS DERROTADO!','#eec468',20);
   if(player.lifesteal>0) player.hp = Math.min(player.maxHp, player.hp + player.lifesteal);
@@ -704,13 +747,14 @@ function updatePlayer(dt){
   player.x = nx; player.y = ny;
 
   // room clear check
-  if(!room.cleared && enemies.filter(e=>!e.dead).length===0){
+  if(!room.cleared && enemies.filter(e=>!e.dead).length===0 && pendingSpawns.length===0){
     room.cleared = true;
     room.doorOpen = true;
   }
 }
 
 function updateEnemies(dt){
+  if(pendingSpawns.length){ enemies.push(...pendingSpawns); pendingSpawns = []; }
   for(let i=enemies.length-1;i>=0;i--){
     const en = enemies[i];
     if(en.dead){ enemies.splice(i,1); continue; }
@@ -724,12 +768,16 @@ function updateEnemies(dt){
       updateBoss(en,dt,d,dx/d,dy/d);
     } else if(en.type==='archer'){
       updateArcher(en, dt, d, dx/d, dy/d);
+    } else if(en.type==='cinder'){
+      updateCaster(en, dt, d, dx/d, dy/d);
+    } else if(en.type==='wisp'){
+      updateWisp(en, dt, d, dx/d, dy/d);
     } else {
       updateMelee(en, dt, d, dx/d, dy/d);
     }
 
-    // pillar push-out
-    for(const p of room.pillars){
+    // pillar push-out (os wisps flutuam por cima dos pilares)
+    if(!en.flies) for(const p of room.pillars){
       const pd = dist(en.x,en.y,p.x,p.y);
       const min = p.r + en.r;
       if(pd < min){
@@ -896,6 +944,43 @@ function updateArcher(en, dt, d, nx, ny){
         en.state='chase'; en.timer=rand(1.1,1.8);
       }
       break;
+  }
+}
+
+function updateCaster(en, dt, d, nx, ny){
+  switch(en.state){
+    case 'chase':
+      if(d < en.prefDist*0.75){ en.x -= nx*en.speed*dt; en.y -= ny*en.speed*dt; }
+      else if(d > en.prefDist*1.15){ en.x += nx*en.speed*dt; en.y += ny*en.speed*dt; }
+      en.timer -= dt;
+      if(en.timer<=0 && d < en.shootRange){ en.state='aim'; en.timer=0.6; }
+      break;
+    case 'aim':
+      en.timer -= dt;
+      if(en.timer<=0){
+        const base = Math.atan2(ny,nx);
+        for(const off of [-0.22,0,0.22]){
+          const a = base+off;
+          projectiles.push({ x:en.x, y:en.y, vx:Math.cos(a)*260, vy:Math.sin(a)*260, r:7, dmg:en.dmg, life:2.2, friendly:false, fire:true });
+        }
+        en.state='chase'; en.timer=rand(1.4,2.2);
+      }
+      break;
+  }
+}
+
+function updateWisp(en, dt, d, nx, ny){
+  // avança em direção ao jogador com um balanço lateral que lhe dá trajetória ondulada
+  en.phase += dt*5;
+  const wob = Math.sin(en.phase)*0.9;
+  const mx = nx - ny*wob, my = ny + nx*wob;
+  const ml = Math.hypot(mx,my) || 1;
+  en.x += mx/ml*en.speed*dt;
+  en.y += my/ml*en.speed*dt;
+  en.touchCd = Math.max(0, en.touchCd - dt);
+  if(en.touchCd<=0 && d < en.r+player.r+2){
+    damagePlayer(en.dmg);
+    en.touchCd = 0.9;
   }
 }
 
@@ -1219,6 +1304,30 @@ function drawEnemy(en){
       '...PP.....PP...'
     ];
     palette = {P:'#39264f',W:'#c5a5f2'};
+  } else if(en.type==='imp'){
+    sprite = ['RR.....RR','RRR...RRR','.RRRRRRR.','.RBRRRBR.','.RRRRRRR.','..RRORR..','..R.R.R..','.R.....R.'];
+    palette = {R:'#8c2a1c',B:'#ffe9a8',O:'#eec468'};
+  } else if(en.type==='husk'){
+    sprite = [
+      '....SSSSS....',
+      '..SSLLLLLSS..',
+      '.SSLLLLLLLSS.',
+      'SSLLLLLLLLLSS',
+      'SLLEELLLEELLS',
+      'SSLLLLLLLLLSS',
+      '.SSLLLLLLLSS.',
+      '.SLLDDDDLLLS.',
+      '.SSLLLLLLLSS.',
+      '..SS.S.S.SS..',
+      '...S.....S...'
+    ];
+    palette = {S:'#5a4a3a',L:'#8a7560',E:'#c9643a',D:'#1f1812'};
+  } else if(en.type==='cinder'){
+    sprite = ['....F....','...FHF...','..CCCCC..','.CCDDDCC.','.CDDDDDC.','.CCDDDCC.','CCCCCCCCC','CCCCCCCCC','.C.C.C.C.'];
+    palette = {C:'#3a2a4a',D:'#1a1020',H:'#eec468',F:'#e07036'};
+  } else if(en.type==='wisp'){
+    sprite = ['...WWW...','..WWWWW..','.WDWWWDW.','.WWWWWWW.','WWWWWWWWW','WWWWWWWWW','WWWWWWWWW','W.WW.WW.W','.W.W.W.W.'];
+    palette = {W:'#9fd8e8',D:'#1a1030'};
   } else if(en.type==='archer'){
     sprite = ['...GGG...','..GGGGG..','.GGWWWGG.','.GWWWWWG.','.GGDDDGG.','..GGGGG..','.GGGGGGG.','.G.GG.G..','...G.G...'];
     palette = {G:'#3f6b63',W:'#7fd6c2',D:'#17312d'};
@@ -1262,9 +1371,9 @@ function drawEnemy(en){
 function drawProjectiles(){
   for(const pr of projectiles){
     const s = worldToScreen(pr.x,pr.y);
-    ctx.fillStyle = '#3d8278';
+    ctx.fillStyle = pr.fire ? '#a8442c' : '#3d8278';
     ctx.fillRect(s.x-8,s.y-4,16,8);
-    ctx.fillStyle = '#bff2e4';
+    ctx.fillStyle = pr.fire ? '#eec468' : '#bff2e4';
     ctx.fillRect(s.x-4,s.y-4,8,4);
   }
 }
