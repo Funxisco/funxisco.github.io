@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Labirinto 3D</title>
+<meta name="claude:search" content="Jogo de labirinto 3D em quatro níveis (5, 10, 15 e 20): inclina-se um tabuleiro com as setas do teclado ou um joystick táctil para levar uma esfera metálica até à saída no menor tempo possível. Física de rolamento e melhor tempo guardado por nível.">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<style>
+:root{color-scheme:dark;--bg:#12151a;--fg:#e8ecf1;--muted:#9aa5b1;--accent:#38bdf8;--panel:rgba(20,24,30,.8)}
+@media (prefers-color-scheme:light){:root:not([data-theme="dark"]){color-scheme:light;--bg:#eef2f6;--fg:#1c2430;--muted:#5b6674;--panel:rgba(255,255,255,.88)}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#12151a;--fg:#e8ecf1;--muted:#9aa5b1;--panel:rgba(20,24,30,.8)}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+#hud{position:fixed;top:0;left:0;right:0;padding:calc(12px + env(safe-area-inset-top,0px)) 16px 12px;display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;justify-content:space-between;pointer-events:none}
+.panel{background:var(--panel);border-radius:12px;padding:10px 14px;backdrop-filter:blur(6px)}
+#lvl{font-size:14px;font-weight:600;color:var(--accent)}
+#time{font-size:28px;font-weight:600;font-variant-numeric:tabular-nums}
+#best{color:var(--muted);font-size:13px;margin-top:4px;line-height:1.5}
+#help{color:var(--muted);font-size:14px;max-width:300px;line-height:1.4}
+#msg{position:fixed;left:50%;bottom:calc(76px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);text-align:center;max-width:90vw;font-size:17px;font-weight:600;color:var(--accent);pointer-events:none}
+#controls{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;max-width:95vw}
+button{font:inherit;color:var(--fg);background:var(--panel);border:1px solid var(--muted);border-radius:8px;padding:8px 12px;cursor:pointer}
+button:hover{border-color:var(--accent)}
+button.active{border-color:var(--accent);color:var(--accent);font-weight:600}
+#joy{position:fixed;left:calc(16px + env(safe-area-inset-left,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));width:150px;height:150px;border-radius:50%;background:var(--panel);border:2px solid var(--muted);touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;z-index:2}
+#joy.active{border-color:var(--accent)}
+#joyKnob{position:absolute;left:50%;top:50%;width:64px;height:64px;margin:-32px 0 0 -32px;border-radius:50%;background:var(--accent);opacity:.85;box-shadow:0 2px 8px rgba(0,0,0,.35);pointer-events:none}
+:root:not(.touch) #joy{display:none}
+</style>
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-K55VS4TH"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
+</head>
+<body>
+<div id="hud">
+  <div class="panel">
+    <div id="lvl"></div>
+    <div id="time">0.00 s</div>
+    <div id="best"></div>
+  </div>
+  <div class="panel" id="help">
+    Setas do teclado ou joystick táctil: inclinam o tabuleiro (mantenha premido).<br>
+    Leve a esfera ao buraco no canto superior esquerdo.<br>
+    1 / 2 / 3 / 4: nível &nbsp;·&nbsp; R: recomeçar &nbsp;·&nbsp; N: novo labirinto
+  </div>
+</div>
+<div id="msg"></div>
+<div id="joy"><div id="joyKnob"></div></div>
+<div id="controls">
+  <button class="lvl" data-size="5">5×5 · Difícil (1)</button>
+  <button class="lvl" data-size="10">10×10 · Fácil (2)</button>
+  <button class="lvl" data-size="15">15×15 · Médio (3)</button>
+  <button class="lvl" data-size="20">20×20 · Muito difícil (4)</button>
+  <button id="resetBtn">Recomeçar (R)</button>
+  <button id="newBtn">Novo labirinto (N)</button>
+</div>
+
+<script>
+// ---------- Níveis e parâmetros ----------
+const LEVELS = {
+  5:  { name: 'Difícil',       hex: 0xa78bfa, css: '#a78bfa' },
+  10: { name: 'Fácil',         hex: 0x38bdf8, css: '#38bdf8' },
+  15: { name: 'Médio',         hex: 0xfbbf24, css: '#fbbf24' },
+  20: { name: 'Muito difícil', hex: 0xf472b6, css: '#f472b6' }
+};
+const SIZES = [5, 10, 15, 20];
+const WALL_H = 0.5, WALL_T = 0.1, BALL_R = 0.3;
+const REST = 0.35, G = 9.8, MAX_TILT = 0.4, RESIST = 0.15;
+
+let N = 10, HALF = 5, level = 10;
+let FRICTION = RESIST;          // atrito atual (depende do nível)
+let EXIT = [0, 0], START = [0, 0];
+
+// Entrada analógica do joystick: x (direita +), y (baixo +), em [-1, 1]
+const joyVal = { x: 0, y: 0 };
+
+// ---------- Melhores tempos (guardados no navegador) ----------
+const STORE_KEY = 'labirinto3d-melhores-v1';
+let bests = {};
+try { bests = JSON.parse(localStorage.getItem(STORE_KEY)) || {}; } catch (e) { bests = {}; }
+function saveBests() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(bests)); } catch (e) {}
+}
+
+// ---------- Cena ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setClearColor(0x161b22, 1);
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 200);
+function fit() {
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  const s = 0.5 + N / 40;                 // tabuleiros pequenos ficam mais perto
+  const d = camera.aspect < 1 ? 1.7 : 1; // ecrãs em retrato
+  camera.position.set(0, 30 * s * d, 24 * s * d);
+  camera.lookAt(0, 0, 0);
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', fit);
+
+scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+const sun = new THREE.DirectionalLight(0xffffff, 0.9);
+sun.position.set(8, 20, 10);
+scene.add(sun);
+const fill = new THREE.PointLight(0x88aaff, 0.4, 80);
+fill.position.set(-10, 15, -10);
+scene.add(fill);
+
+// ---------- Tabuleiro (reconstruído a cada nível) ----------
+const board = new THREE.Group();
+scene.add(board);
+const ballGeo = new THREE.SphereGeometry(BALL_R, 32, 24);
+const ballMat = new THREE.MeshStandardMaterial({ color: 0xd9dee5, metalness: 1, roughness: 0.2 });
+const wallGeo = new THREE.BoxGeometry(1, 1, 1);
+let ball, hole, ring, base, wallGroup, wallMat;
+let walls = [];
+
+function buildBoard() {
+  while (board.children.length) board.remove(board.children[0]);
+  const lv = LEVELS[level];
+  EXIT = [-HALF + 0.5, -HALF + 0.5];
+  START = [HALF - 0.5, HALF - 0.5];
+
+  base = new THREE.Mesh(
+    new THREE.BoxGeometry(N, 0.4, N),
+    new THREE.MeshStandardMaterial({ color: 0x2b3644, roughness: 0.8 })
+  );
+  base.position.y = -0.2;
+  board.add(base);
+
+  hole = new THREE.Mesh(
+    new THREE.CircleGeometry(0.42, 32),
+    new THREE.MeshBasicMaterial({ color: 0x000000 })
+  );
+  hole.rotation.x = -Math.PI / 2;
+  hole.position.set(EXIT[0], 0.01, EXIT[1]);
+
+  ring = new THREE.Mesh(
+    new THREE.RingGeometry(0.42, 0.56, 32),
+    new THREE.MeshBasicMaterial({ color: lv.hex, side: THREE.DoubleSide })
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.set(EXIT[0], 0.012, EXIT[1]);
+  board.add(hole, ring);
+
+  ball = new THREE.Mesh(ballGeo, ballMat);
+  board.add(ball);
+
+  wallGroup = new THREE.Group();
+  board.add(wallGroup);
+  wallMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(lv.hex).multiplyScalar(0.75),
+    roughness: 0.5
+  });
+}
+
+function addBox(x0, x1, z0, z1) {
+  walls.push({ minX: x0, maxX: x1, minZ: z0, maxZ: z1 });
+  const m = new THREE.Mesh(wallGeo, wallMat);
+  m.scale.set(x1 - x0, WALL_H, z1 - z0);
+  m.position.set((x0 + x1) / 2, WALL_H / 2, (z0 + z1) / 2);
+  wallGroup.add(m);
+}
+
+// ---------- Geração do labirinto (backtracking DFS: árvore perfeita, sempre ligada) ----------
+function generateMaze() {
+  const E = [], S = [], vis = [];
+  for (let i = 0; i < N; i++) {
+    E.push(new Array(N).fill(true));
+    S.push(new Array(N).fill(true));
+    vis.push(new Array(N).fill(false));
+  }
+  const stack = [[0, 0]];
+  vis[0][0] = true;
+  while (stack.length) {
+    const [x, y] = stack[stack.length - 1];
+    const nb = [];
+    if (x > 0 && !vis[x - 1][y]) nb.push([x - 1, y, 'W']);
+    if (x < N - 1 && !vis[x + 1][y]) nb.push([x + 1, y, 'E']);
+    if (y > 0 && !vis[x][y - 1]) nb.push([x, y - 1, 'N']);
+    if (y < N - 1 && !vis[x][y + 1]) nb.push([x, y + 1, 'S']);
+    if (!nb.length) { stack.pop(); continue; }
+    const [nx, ny, d] = nb[Math.floor(Math.random() * nb.length)];
+    if (d === 'E') E[x][y] = false;
+    if (d === 'W') E[nx][ny] = false;
+    if (d === 'S') S[x][y] = false;
+    if (d === 'N') S[nx][ny] = false;
+    vis[nx][ny] = true;
+    stack.push([nx, ny]);
+  }
+  return { E, S };
+}
+
+function buildMaze() {
+  while (wallGroup.children.length) wallGroup.remove(wallGroup.children[0]);
+  walls = [];
+  // Contorno
+  addBox(-HALF - WALL_T, HALF + WALL_T, -HALF - WALL_T, -HALF + WALL_T);
+  addBox(-HALF - WALL_T, HALF + WALL_T, HALF - WALL_T, HALF + WALL_T);
+  addBox(-HALF - WALL_T, -HALF + WALL_T, -HALF - WALL_T, HALF + WALL_T);
+  addBox(HALF - WALL_T, HALF + WALL_T, -HALF - WALL_T, HALF + WALL_T);
+
+  const { E, S } = generateMaze();
+  for (let i = 0; i < N; i++) {
+    for (let j = 0; j < N; j++) {
+      // Parede entre (i,j) e (i+1,j)
+      if (i < N - 1 && E[i][j]) {
+        const xb = -HALF + i + 1;
+        addBox(xb - WALL_T, xb + WALL_T, -HALF + j - WALL_T, -HALF + j + 1 + WALL_T);
+      }
+      // Parede entre (i,j) e (i,j+1)
+      if (j < N - 1 && S[i][j]) {
+        const zb = -HALF + j + 1;
+        addBox(-HALF + i - WALL_T, -HALF + i + 1 + WALL_T, zb - WALL_T, zb + WALL_T);
+      }
+    }
+  }
+}
+
+// ---------- Estado ----------
+const lvlEl = document.getElementById('lvl');
+const timeEl = document.getElementById('time');
+const bestEl = document.getElementById('best');
+const msgEl = document.getElementById('msg');
+
+let bx = 0, bz = 0, vx = 0, vz = 0;
+let tiltX = 0, tiltZ = 0;
+let started = false, finished = false;
+let elapsed = 0, sink = 0;
+const keys = {};
+
+function resetBall() {
+  bx = START[0]; bz = START[1];
+  vx = 0; vz = 0;
+  started = false; finished = false;
+  elapsed = 0; sink = 0;
+  ball.scale.set(1, 1, 1);
+  msgEl.textContent = '';
+  timeEl.textContent = '0.00 s';
+}
+
+function newMaze() {
+  buildMaze();
+  resetBall();
+}
+
+function setLevel(s) {
+  level = s;
+  N = s;
+  HALF = s / 2;
+  FRICTION = (s === 5) ? 0.04 : RESIST; // nível 5×5: esfera com menos atrito
+  document.documentElement.style.setProperty('--accent', LEVELS[s].css);
+  buildBoard();
+  buildMaze();
+  resetBall();
+  fit();
+  updateLevelUI();
+}
+
+function fmt(t) { return (t === undefined || t === null) ? '—' : t.toFixed(2) + ' s'; }
+
+function updateLevelUI() {
+  lvlEl.textContent = level + '×' + level + ' · ' + LEVELS[level].name;
+  document.querySelectorAll('.lvl').forEach(b => {
+    b.classList.toggle('active', Number(b.dataset.size) === level);
+  });
+  bestEl.innerHTML = SIZES.map(s =>
+    '<span style="color:' + LEVELS[s].css + '">' + s + '×' + s + ': ' + fmt(bests[s]) + '</span>'
+  ).join(' &nbsp;·&nbsp; ');
+}
+
+// ---------- Entradas ----------
+window.addEventListener('keydown', e => {
+  if (e.key.startsWith('Arrow')) { e.preventDefault(); keys[e.key] = true; }
+  else if (e.key === 'r' || e.key === 'R') resetBall();
+  else if (e.key === 'n' || e.key === 'N') newMaze();
+  else if (e.key >= '1' && e.key <= '4') setLevel(SIZES[Number(e.key) - 1]);
+});
+window.addEventListener('keyup', e => { keys[e.key] = false; });
+window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+document.getElementById('resetBtn').onclick = resetBall;
+document.getElementById('newBtn').onclick = newMaze;
+document.querySelectorAll('.lvl').forEach(b => {
+  b.onclick = () => setLevel(Number(b.dataset.size));
+});
+
+// ---------- Joystick táctil ----------
+// Mostra o joystick em ecrãs táctEis (telemóveis, tablets e portáteis/monitores Windows com ecrã táctil)
+if (navigator.maxTouchPoints > 0 || window.matchMedia('(any-pointer:coarse)').matches) {
+  document.documentElement.classList.add('touch');
+}
+const joy = document.getElementById('joy');
+const knob = document.getElementById('joyKnob');
+let joyId = null;
+
+function joyMove(e) {
+  const r = joy.getBoundingClientRect();
+  const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  const maxR = r.width / 2 - 32;               // raio útil para o botão
+  let dx = e.clientX - cx, dy = e.clientY - cy;
+  const len = Math.hypot(dx, dy);
+  if (len > maxR) { dx *= maxR / len; dy *= maxR / len; }
+  knob.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+  let nx = dx / maxR, ny = dy / maxR;
+  if (Math.hypot(nx, ny) < 0.08) { nx = 0; ny = 0; } // zona morta
+  joyVal.x = nx;
+  joyVal.y = ny;
+}
+
+function joyEnd() {
+  joyId = null;
+  joyVal.x = 0; joyVal.y = 0;
+  knob.style.transform = '';
+  joy.classList.remove('active');
+}
+
+joy.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  joyId = e.pointerId;
+  joy.setPointerCapture(e.pointerId);
+  joy.classList.add('active');
+  joyMove(e);
+});
+joy.addEventListener('pointermove', e => {
+  if (e.pointerId !== joyId) return;
+  e.preventDefault();
+  joyMove(e);
+});
+joy.addEventListener('pointerup', e => { if (e.pointerId === joyId) joyEnd(); });
+joy.addEventListener('pointercancel', e => { if (e.pointerId === joyId) joyEnd(); });
+joy.addEventListener('contextmenu', e => e.preventDefault());
+
+// ---------- Física ----------
+function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+
+function collide() {
+  for (const w of walls) {
+    const cx = clamp(bx, w.minX, w.maxX);
+    const cz = clamp(bz, w.minZ, w.maxZ);
+    const dx = bx - cx, dz = bz - cz;
+    const d2 = dx * dx + dz * dz;
+    if (d2 >= BALL_R * BALL_R) continue;
+    let nx = 0, nz = 1;
+    const d = Math.sqrt(d2);
+    if (d > 1e-9) { nx = dx / d; nz = dz / d; }
+    const pen = BALL_R - d;
+    bx += nx * pen;
+    bz += nz * pen;
+    const vn = vx * nx + vz * nz;
+    if (vn < 0) {
+      vx -= (1 + REST) * vn * nx;
+      vz -= (1 + REST) * vn * nz;
+    }
+  }
+}
+
+function physics(dt) {
+  // Gravidade no referencial do tabuleiro
+  const gl = new THREE.Vector3(0, -G, 0).applyQuaternion(board.quaternion.clone().invert());
+  // Esfera sólida a rolar sem deslizar: a = (5/7) g sen(θ)
+  const ax = gl.x * 5 / 7, az = gl.z * 5 / 7;
+  const sub = 6, h = dt / sub;
+  for (let s = 0; s < sub; s++) {
+    vx += ax * h;
+    vz += az * h;
+    // Atrito proporcional à velocidade (varia por nível)
+    const damp = Math.max(0, 1 - FRICTION * h);
+    vx *= damp; vz *= damp;
+    bx += vx * h;
+    bz += vz * h;
+    collide();
+  }
+  const ex = bx - EXIT[0], ez = bz - EXIT[1];
+  if (ex * ex + ez * ez < 0.35 * 0.35) finish();
+}
+
+function finish() {
+  finished = true;
+  bx = EXIT[0]; bz = EXIT[1];
+  vx = 0; vz = 0;
+  const prev = bests[level];
+  const record = (prev === undefined || prev === null || elapsed < prev);
+  if (record) {
+    bests[level] = elapsed;
+    saveBests();
+  }
+  updateLevelUI();
+  msgEl.textContent = (record ? 'Novo recorde! ' : '') +
+    'Tempo: ' + elapsed.toFixed(2) + ' s · N novo labirinto · R repetir';
+}
+
+// ---------- Ciclo ----------
+function update(dt) {
+  // Teclado (0 ou ±1) combinado com o joystick (analógico)
+  const tz = clamp(((keys.ArrowLeft ? 1 : 0) - (keys.ArrowRight ? 1 : 0)) - joyVal.x, -1, 1);
+  const tx = clamp(((keys.ArrowDown ? 1 : 0) - (keys.ArrowUp ? 1 : 0)) + joyVal.y, -1, 1);
+  if (!finished && !started && (tx || tz)) started = true;
+
+  // Inclinação suave; sem comando, o tabuleiro volta a ficar plano
+  const k = Math.min(1, dt * 10);
+  tiltZ += (tz * MAX_TILT - tiltZ) * k;
+  tiltX += (tx * MAX_TILT - tiltX) * k;
+  board.rotation.set(tiltX, 0, tiltZ);
+
+  if (!finished) {
+    physics(dt);
+    if (started && !finished) elapsed += dt;
+    timeEl.textContent = elapsed.toFixed(2) + ' s';
+    ball.position.set(bx, BALL_R, bz);
+  } else {
+    // Queda no buraco
+    sink = Math.min(1, sink + dt * 2);
+    ball.position.set(EXIT[0], BALL_R * (1 - sink) - 0.2 * sink, EXIT[1]);
+    ball.scale.setScalar(1 - sink * 0.8);
+  }
+}
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.033, (now - last) / 1000);
+  last = now;
+  update(dt);
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+
+setLevel(10);
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
