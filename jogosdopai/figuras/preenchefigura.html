@@ -1,0 +1,632 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Preenche a Figura</title>
+<style>
+  :root { box-sizing: border-box; padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; min-height: 100dvh; background: #111827; color: #e5e7eb;
+    font-family: system-ui, -apple-system, sans-serif;
+    display: flex; flex-direction: column; align-items: center; padding: 12px;
+  }
+  h1 { font-size: 22px; margin: 8px 0; }
+  #hud { display: flex; flex-wrap: wrap; gap: 16px; justify-content: center; font-size: 15px; margin-bottom: 8px; }
+  #barWrap { width: 600px; max-width: 95vw; height: 16px; background: #1f2937; border-radius: 8px; position: relative; overflow: hidden; margin-bottom: 10px; }
+  #bar { height: 100%; width: 0%; background: linear-gradient(90deg, #16a34a, #4ade80); transition: width .15s; }
+  #goal { position: absolute; top: 0; bottom: 0; left: 75%; width: 2px; background: #fbbf24; }
+  #wrap { position: relative; width: 600px; max-width: 95vw; }
+  canvas { display: block; width: 100%; height: auto; background: #0b1020; border-radius: 10px; touch-action: none; user-select: none; }
+  #overlay {
+    position: absolute; inset: 0; background: rgba(3, 7, 18, .82); border-radius: 10px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; padding: 24px;
+  }
+  #overlay.hidden { display: none; }
+  #overlay h2 { margin: 0 0 10px; font-size: 26px; }
+  #overlay p { margin: 0 0 18px; color: #cbd5e1; line-height: 1.5; max-width: 440px; }
+  #oBtns { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+  button { background: #2563eb; color: #fff; border: 0; border-radius: 8px; padding: 10px 22px; font-size: 16px; cursor: pointer; }
+  button:hover { background: #1d4ed8; }
+  #status { min-height: 22px; margin-top: 10px; font-size: 14px; color: #fbbf24; text-align: center; }
+  .hint { font-size: 13px; color: #9ca3af; margin-top: 6px; text-align: center; }
+</style>
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-K55VS4TH"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
+</head>
+<body>
+<h1>Preenche a Figura</h1>
+<div id="hud">
+  <span id="hTheme"></span>
+  <span id="hLevel"></span>
+  <span id="hLives"></span>
+  <span id="hPct"></span>
+</div>
+<div id="barWrap"><div id="bar"></div><div id="goal"></div></div>
+<div id="wrap">
+  <canvas id="c" width="600" height="600"></canvas>
+  <div id="overlay">
+    <h2 id="oTitle"></h2>
+    <p id="oText"></p>
+    <div id="oBtns"></div>
+  </div>
+</div>
+<div id="status"></div>
+<div class="hint">Mantém Espaço (ou o ecrã) premido para cortar · larga para o corte recuar até à origem (2× mais rápido) e inverter o sentido · ← → mudam o sentido</div>
+
+<script>
+// ---------- Constantes ----------
+const W = 600, H = 600;
+const R = 7;                              // raio do monstro
+const GOAL = 0.75;                        // meta de preenchimento
+const SPEED = 2;                          // velocidade do triângulo na linha (px/frame)
+const CUT_SPEED = 3;                      // velocidade do corte (px/frame)
+const RETRACT_SPEED = CUT_SPEED * 2;      // velocidade do recuo (dobro do corte)
+const INVUL = 120;                        // frames de invulnerabilidade após morrer
+
+// ---------- Funções auxiliares para polígonos regulares ----------
+function regular(n, rot, r = 0.46) {
+  const p = [];
+  for (let i = 0; i < n; i++) {
+    const a = rot + 2 * Math.PI * i / n;
+    p.push([0.5 + r * Math.cos(a), 0.5 + r * Math.sin(a)]);
+  }
+  return p;
+}
+function star(n) {
+  const p = [];
+  for (let i = 0; i < 2 * n; i++) {
+    const a = -Math.PI / 2 + i * Math.PI / n;
+    const r = i % 2 ? 0.2 : 0.46;
+    p.push([0.5 + r * Math.cos(a), 0.5 + r * Math.sin(a)]);
+  }
+  return p;
+}
+
+// ---------- Temas (coordenadas normalizadas 0..1) ----------
+const THEMES = [
+  {
+    name: 'Figuras geométricas',
+    levels: [
+      { name: 'Quadrado',    pts: [[.12,.12],[.88,.12],[.88,.88],[.12,.88]] },
+      { name: 'Retângulo',   pts: [[.06,.27],[.94,.27],[.94,.73],[.06,.73]] },
+      { name: 'Triângulo',   pts: [[.5,.08],[.93,.9],[.07,.9]] },
+      { name: 'Losango',     pts: [[.5,.06],[.94,.5],[.5,.94],[.06,.5]] },
+      { name: 'Pentágono',   pts: regular(5, -Math.PI / 2) },
+      { name: 'Trapézio',    pts: [[.2,.15],[.8,.15],[.95,.85],[.05,.85]] },
+      { name: 'Hexágono',    pts: regular(6, 0) },
+      { name: 'Forma em L',  pts: [[.1,.1],[.5,.1],[.5,.5],[.9,.5],[.9,.9],[.1,.9]] },
+      { name: 'Estrela',     pts: star(5) },
+      { name: 'Octógono',    pts: regular(8, Math.PI / 8) },
+    ]
+  },
+  {
+    name: 'Animais',
+    levels: [
+      { name: 'Peixe',      pts: [[.08,.5],[.25,.3],[.5,.25],[.7,.32],[.9,.12],[.82,.5],[.9,.88],[.7,.68],[.5,.75],[.25,.7]] },
+      { name: 'Gato',       pts: [[.3,.92],[.24,.6],[.24,.3],[.26,.12],[.38,.26],[.5,.24],[.62,.26],[.74,.12],[.76,.3],[.76,.6],[.7,.92]] },
+      { name: 'Pássaro',    pts: [[.05,.45],[.3,.35],[.5,.42],[.95,.15],[.72,.52],[.9,.85],[.5,.62],[.3,.78]] },
+      { name: 'Tartaruga',  pts: [[.1,.45],[.25,.38],[.35,.22],[.65,.22],[.78,.4],[.92,.45],[.92,.6],[.78,.62],[.72,.8],[.6,.8],[.6,.62],[.4,.62],[.4,.8],[.28,.8],[.28,.62],[.1,.6]] },
+      { name: 'Elefante',   pts: [[.12,.3],[.75,.25],[.88,.35],[.84,.52],[.92,.8],[.84,.82],[.8,.6],[.72,.62],[.72,.88],[.62,.88],[.6,.66],[.35,.66],[.33,.88],[.22,.88],[.2,.62],[.12,.5]] },
+      { name: 'Coelho',     pts: [[.38,.92],[.34,.6],[.3,.1],[.42,.1],[.46,.45],[.56,.45],[.6,.1],[.7,.1],[.66,.6],[.72,.92]] },
+      { name: 'Coruja',     pts: [[.22,.05],[.42,.18],[.58,.18],[.78,.05],[.8,.6],[.7,.92],[.3,.92],[.2,.6]] },
+      { name: 'Pinguim',    pts: [[.5,.08],[.65,.2],[.7,.45],[.82,.7],[.88,.92],[.62,.9],[.5,.95],[.38,.9],[.12,.92],[.18,.7],[.3,.45],[.35,.2]] },
+      { name: 'Tubarão',    pts: [[.05,.6],[.3,.42],[.45,.2],[.55,.42],[.8,.4],[.95,.22],[.85,.55],[.95,.8],[.75,.68],[.45,.78],[.2,.7]] },
+      { name: 'Morcego',    pts: [[.5,.3],[.4,.15],[.3,.2],[.1,.12],[.2,.45],[.1,.6],[.25,.55],[.3,.8],[.42,.65],[.5,.82],[.58,.65],[.7,.8],[.75,.55],[.9,.6],[.8,.45],[.9,.12],[.7,.2],[.6,.15]] },
+    ]
+  },
+  {
+    name: 'Objetos',
+    levels: [
+      { name: 'Casa',             pts: [[.5,.08],[.92,.42],[.8,.42],[.8,.92],[.2,.92],[.2,.42],[.08,.42]] },
+      { name: 'Chávena',          pts: [[.1,.2],[.8,.2],[.8,.4],[.92,.42],[.92,.6],[.8,.62],[.72,.85],[.18,.85]] },
+      { name: 'Árvore',           pts: [[.42,.92],[.42,.65],[.2,.6],[.3,.4],[.15,.35],[.32,.15],[.5,.05],[.68,.15],[.85,.35],[.7,.4],[.8,.6],[.58,.65],[.58,.92]] },
+      { name: 'Chapéu-de-chuva',  pts: [[.08,.45],[.2,.25],[.5,.08],[.8,.25],[.92,.45],[.8,.42],[.68,.45],[.5,.42],[.32,.45],[.2,.42]] },
+      { name: 'Garrafa',          pts: [[.4,.05],[.6,.05],[.6,.25],[.72,.4],[.72,.92],[.28,.92],[.28,.4],[.4,.25]] },
+      { name: 'Cadeira',          pts: [[.25,.08],[.4,.08],[.4,.55],[.8,.55],[.8,.92],[.65,.92],[.65,.7],[.4,.7],[.4,.92],[.25,.92]] },
+      { name: 'Barco',            pts: [[.12,.6],[.48,.6],[.48,.12],[.82,.58],[.9,.6],[.72,.85],[.28,.85]] },
+      { name: 'Lâmpada',          pts: [[.5,.05],[.75,.2],[.82,.45],[.7,.65],[.66,.8],[.64,.92],[.36,.92],[.34,.8],[.3,.65],[.18,.45],[.25,.2]] },
+      { name: 'Martelo',          pts: [[.08,.1],[.65,.1],[.65,.25],[.58,.25],[.58,.92],[.42,.92],[.42,.25],[.08,.25]] },
+      { name: 'Sino',             pts: [[.5,.08],[.68,.2],[.8,.55],[.9,.75],[.9,.85],[.1,.85],[.1,.75],[.2,.55],[.32,.2]] },
+    ]
+  },
+];
+
+// ---------- Estado ----------
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const $ = id => document.getElementById(id);
+
+let theme = 0, level = 0;
+let poly = [];          // contorno original da figura (para desenhar)
+let loop = [];          // percurso atual do triângulo: polígono simples [x, y]
+let edgesArr = [], perim = 0;
+let initialArea = 0, filledArea = 0, filledPolys = [];
+let monsters = [], player = null, invul = 0;
+let mode = 'menu', lives = 3, overlayAction = null, holding = false;
+
+// ---------- Geometria ----------
+function signedArea(P) {
+  let s = 0;
+  for (let i = 0; i < P.length; i++) {
+    const [x1, y1] = P[i], [x2, y2] = P[(i + 1) % P.length];
+    s += x1 * y2 - x2 * y1;
+  }
+  return s / 2;
+}
+function area(P) { return Math.abs(signedArea(P)); }
+
+// Ponto dentro de polígono (regra par-ímpar)
+function inPoly(P, x, y) {
+  let c = false;
+  for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
+    const [xi, yi] = P[i], [xj, yj] = P[j];
+    if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) c = !c;
+  }
+  return c;
+}
+
+// Distância de um ponto a um segmento
+function distPointSeg(px, py, ax, ay, bx, by) {
+  const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
+  let t = L2 ? ((px - ax) * dx + (py - ay) * dy) / L2 : 0;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+
+function distToLoop(x, y) {
+  let d = Infinity;
+  for (const e of edgesArr) d = Math.min(d, distPointSeg(x, y, e.a[0], e.a[1], e.b[0], e.b[1]));
+  return d;
+}
+
+// Define o percurso atual e calcula as arestas, comprimentos e normais para dentro
+function setLoop(P) {
+  const Q = [];
+  for (const p of P) {
+    const l = Q[Q.length - 1];
+    if (!l || Math.hypot(p[0] - l[0], p[1] - l[1]) > 1e-6) Q.push(p);
+  }
+  while (Q.length > 1 && Math.hypot(Q[0][0] - Q[Q.length - 1][0], Q[0][1] - Q[Q.length - 1][1]) < 1e-6) Q.pop();
+
+  loop = Q;
+  const n = Q.length;
+  const sg = signedArea(Q) > 0 ? 1 : -1;
+  edgesArr = []; perim = 0;
+  for (let k = 0; k < n; k++) {
+    const a = Q[k], b = Q[(k + 1) % n];
+    const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy);
+    edgesArr.push({ a, b, dx, dy, len, cum: perim, nx: -dy / len * sg, ny: dx / len * sg });
+    perim += len;
+  }
+}
+
+function wrap(s) { return ((s % perim) + perim) % perim; }
+
+// Posição, normal para dentro e índice da aresta para o parâmetro s do perímetro
+function posAt(s) {
+  s = wrap(s);
+  let idx = edgesArr.length - 1;
+  for (let i = 0; i < edgesArr.length; i++) {
+    if (s < edgesArr[i].cum + edgesArr[i].len) { idx = i; break; }
+  }
+  const e = edgesArr[idx];
+  const t = (s - e.cum) / e.len;
+  return {
+    x: e.a[0] + e.dx * t, y: e.a[1] + e.dy * t,
+    nx: e.nx, ny: e.ny, edge: idx, dx: e.dx, dy: e.dy
+  };
+}
+
+// Parâmetro s do ponto mais próximo do percurso
+function sOf(x, y) {
+  let best = { d: Infinity, s: 0 };
+  for (const e of edgesArr) {
+    let t = ((x - e.a[0]) * e.dx + (y - e.a[1]) * e.dy) / (e.len * e.len);
+    t = Math.max(0, Math.min(1, t));
+    const d = Math.hypot(x - (e.a[0] + e.dx * t), y - (e.a[1] + e.dy * t));
+    if (d < best.d) best = { d, s: e.cum + t * e.len };
+  }
+  return best.s;
+}
+
+// Interseção de um raio P + t·n com as arestas do percurso (exceto a aresta de partida)
+// Resolve P + t·n = A + u·e com as fórmulas do produto vetorial 2D
+function rayHit(px, py, nx, ny, skip) {
+  let best = null;
+  for (let j = 0; j < edgesArr.length; j++) {
+    if (j === skip) continue;
+    const e = edgesArr[j];
+    const ex = e.dx, ey = e.dy;
+    const den = nx * ey - ny * ex;
+    if (Math.abs(den) < 1e-9) continue;
+    const qx = e.a[0] - px, qy = e.a[1] - py;
+    const t = (qx * ey - qy * ex) / den;
+    const u = (qx * ny - qy * nx) / den;
+    if (t > 2 && u >= -1e-9 && u <= 1 + 1e-9 && (!best || t < best.t)) {
+      best = { t, j, hx: px + t * nx, hy: py + t * ny };
+    }
+  }
+  return best;
+}
+
+// Vértices do percurso desde o índice a até ao índice b (avançando)
+function polyArc(a, b) {
+  const n = loop.length, out = [];
+  let i = a;
+  while (true) {
+    out.push(loop[i]);
+    if (i === b) break;
+    i = (i + 1) % n;
+  }
+  return out;
+}
+
+// ---------- Níveis ----------
+function loadLevel(i) {
+  level = i;
+  const L = THEMES[theme].levels[i];
+  poly = L.pts.map(([x, y]) => [40 + x * 520, 40 + y * 520]);
+  setLoop(poly);
+  initialArea = area(loop);
+  filledArea = 0; filledPolys = [];
+
+  monsters = [];
+  const count = 1 + (i >= 4 ? 1 : 0) + (i >= 7 ? 1 : 0);
+  for (let k = 0; k < count; k++) {
+    let x, y, tries = 0;
+    do {
+      x = 40 + Math.random() * 520;
+      y = 40 + Math.random() * 520;
+      tries++;
+    } while (tries < 20000 && !(inPoly(loop, x, y) && distToLoop(x, y) > 25));
+    const ang = Math.random() * Math.PI * 2;
+    monsters.push({ x, y, vx: Math.cos(ang), vy: Math.sin(ang), speed: 1.5 + i * 0.12 });
+  }
+
+  player = { s: 0, dir: 1, mode: 'edge', cut: null, x: 0, y: 0, dx: 1, dy: 0, edge: 0 };
+  updatePlayerPos();
+  invul = INVUL;
+  holding = false;
+  mode = 'play';
+  hideOverlay();
+  setStatus('');
+  updateHUD();
+}
+
+function updatePlayerPos() {
+  const p = posAt(player.s);
+  player.x = p.x; player.y = p.y;
+  player.edge = p.edge; player.dx = p.dx; player.dy = p.dy;
+}
+
+// ---------- Jogador ----------
+function startCut() {
+  if (mode !== 'play' || player.mode !== 'edge') return;
+  const p = posAt(player.s);
+  const hit = rayHit(p.x, p.y, p.nx, p.ny, p.edge);
+  if (!hit) return;
+  player.mode = 'cut';
+  player.cut = {
+    px: p.x, py: p.y, nx: p.nx, ny: p.ny, k: p.edge,
+    t: hit.t, j: hit.j, hx: hit.hx, hy: hit.hy,
+    d: 0
+  };
+  player.x = p.x; player.y = p.y;
+  setStatus('');
+}
+
+// Largar o espaço: o corte recua até à origem
+function abortCut() {
+  player.mode = 'retract';
+  setStatus('Largaste o espaço: o triângulo recua até à origem.');
+}
+
+// Chegou à origem: inverte o sentido e volta a andar pela linha
+function finishRetract() {
+  player.mode = 'edge';
+  player.cut = null;
+  player.dir = -player.dir;
+  updatePlayerPos();
+  setStatus('O triângulo inverteu o sentido.');
+}
+
+function closeCut() {
+  const c = player.cut;
+  const n = loop.length;
+  const P = [c.px, c.py], Hp = [c.hx, c.hy];
+
+  // A: de P, para a frente, até H.  B: de H, para a frente, até P.
+  const A = [P, ...polyArc((c.k + 1) % n, c.j), Hp];
+  const B = [Hp, ...polyArc((c.j + 1) % n, c.k), P];
+
+  // A área com o monstro continua a ser percorrida; a outra é preenchida
+  const inA = inPoly(A, monsters[0].x, monsters[0].y);
+  const keep = inA ? A : B;
+  const fill = inA ? B : A;
+
+  const fa = area(fill);
+  if (fa > 1e-6) {
+    filledPolys.push(fill);
+    filledArea += fa;
+  }
+
+  setLoop(keep);
+  player.mode = 'edge';
+  player.cut = null;
+  player.s = sOf(c.hx, c.hy);
+  updatePlayerPos();
+
+  const pct = filledArea / initialArea;
+  updateHUD();
+  if (pct >= GOAL) {
+    mode = 'levelDone';
+    holding = false;
+    const last = level + 1 >= THEMES[theme].levels.length;
+    showOverlay('Nível concluído!',
+      `Preencheste ${Math.round(pct * 100)}% da figura. ` +
+      (last ? 'Completaste este tema!' : 'Vamos ao próximo!'),
+      [{ label: last ? 'Continuar' : 'Próximo nível', action: nextLevel }]);
+  } else {
+    setStatus('Área fechada! O triângulo segue pela nova linha.');
+  }
+}
+
+function die(msg) {
+  if (player.mode === 'cut' || player.mode === 'retract') { player.mode = 'edge'; player.cut = null; }
+  updatePlayerPos();
+  lives--;
+  invul = INVUL;
+  setStatus(msg || 'Apanhado pelo monstro!');
+  if (lives <= 0) {
+    mode = 'over';
+    holding = false;
+    showOverlay('Fim de jogo', 'Ficaste sem vidas.', [
+      { label: 'Tentar de novo', action: restartLevel },
+      { label: 'Menu', action: showMenu }
+    ]);
+  }
+  updateHUD();
+}
+
+// ---------- Monstros ----------
+function bounce(m, x1, y1, x2, y2) {
+  const dx = x2 - x1, dy = y2 - y1, L2 = dx * dx + dy * dy;
+  if (L2 === 0) return;
+  let t = ((m.x - x1) * dx + (m.y - y1) * dy) / L2;
+  t = Math.max(0, Math.min(1, t));
+  const cx = x1 + t * dx, cy = y1 + t * dy;
+  let nx = m.x - cx, ny = m.y - cy;
+  const d = Math.hypot(nx, ny);
+  if (d < R) {
+    if (d < 1e-6) { nx = -dy; ny = dx; const l = Math.hypot(nx, ny); nx /= l; ny /= l; }
+    else { nx /= d; ny /= d; }
+    m.x = cx + nx * R; m.y = cy + ny * R;
+    const dot = m.vx * nx + m.vy * ny;
+    if (dot < 0) { m.vx -= 2 * dot * nx; m.vy -= 2 * dot * ny; }
+  }
+}
+
+function moveMonsters() {
+  for (const m of monsters) {
+    const n = Math.ceil(m.speed), sl = m.speed / n;
+    for (let k = 0; k < n; k++) {
+      m.x += m.vx * sl; m.y += m.vy * sl;
+      for (const e of edgesArr) bounce(m, e.a[0], e.a[1], e.b[0], e.b[1]);
+    }
+  }
+}
+
+// ---------- Ciclo principal ----------
+function update() {
+  if (invul > 0) invul--;
+
+  if (player.mode === 'edge') {
+    player.s = wrap(player.s + player.dir * SPEED);
+    updatePlayerPos();
+  }
+
+  if (mode !== 'play') return;
+  moveMonsters();
+
+  if (player.mode === 'cut' || player.mode === 'retract') {
+    const c = player.cut;
+    if (player.mode === 'cut') c.d = Math.min(c.d + CUT_SPEED, c.t);
+    else                       c.d = Math.max(c.d - RETRACT_SPEED, 0);
+
+    const cx = c.px + c.nx * c.d, cy = c.py + c.ny * c.d;
+    player.x = cx; player.y = cy;
+
+    // o monstro não pode tocar no segmento (a crescer ou a recuar)
+    for (const m of monsters) {
+      if (distPointSeg(m.x, m.y, c.px, c.py, cx, cy) < R) {
+        die('O monstro atingiu o teu rasto!');
+        return;
+      }
+    }
+
+    if (player.mode === 'cut' && c.d >= c.t) closeCut();
+    else if (player.mode === 'retract' && c.d <= 0) finishRetract();
+    return;
+  }
+
+  if (invul === 0) {
+    for (const m of monsters) {
+      if (Math.hypot(m.x - player.x, m.y - player.y) < R + 6) {
+        die('O monstro apanhou-te!');
+        return;
+      }
+    }
+  }
+}
+
+function draw() {
+  ctx.fillStyle = '#0b1020';
+  ctx.fillRect(0, 0, W, H);
+
+  // áreas preenchidas
+  for (const P of filledPolys) {
+    ctx.beginPath();
+    P.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]));
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(34, 197, 94, 0.6)';
+    ctx.fill();
+    ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2; ctx.stroke();
+  }
+
+  // contorno original
+  ctx.beginPath();
+  poly.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]));
+  ctx.closePath();
+  ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.stroke();
+
+  // percurso atual do triângulo (tracejado)
+  if (mode === 'play') {
+    ctx.beginPath();
+    loop.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]));
+    ctx.closePath();
+    ctx.setLineDash([6, 6]); ctx.strokeStyle = 'rgba(250, 204, 21, .45)'; ctx.lineWidth = 1.5;
+    ctx.stroke(); ctx.setLineDash([]);
+  }
+
+  // corte em curso ou em recuo
+  if (player.mode === 'cut' || player.mode === 'retract') {
+    const c = player.cut;
+    ctx.beginPath();
+    ctx.moveTo(c.px, c.py);
+    ctx.lineTo(player.x, player.y);
+    ctx.strokeStyle = '#facc15'; ctx.lineWidth = 2; ctx.stroke();
+  }
+
+  // monstros
+  for (const m of monsters) {
+    ctx.save();
+    ctx.shadowColor = '#ef4444'; ctx.shadowBlur = 14;
+    ctx.fillStyle = '#ef4444';
+    ctx.beginPath(); ctx.arc(m.x, m.y, R, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+
+  // jogador (pisca após morrer)
+  if (player && !(invul > 0 && Math.floor(invul / 8) % 2 === 0)) drawPlayer();
+}
+
+function drawPlayer() {
+  let a;
+  if (player.mode === 'cut' || player.mode === 'retract') a = Math.atan2(player.cut.ny, player.cut.nx);
+  else a = Math.atan2(player.dy * player.dir, player.dx * player.dir);
+  const x = player.x, y = player.y;
+  ctx.beginPath();
+  ctx.moveTo(x + Math.cos(a) * 11, y + Math.sin(a) * 11);
+  ctx.lineTo(x + Math.cos(a + 2.45) * 8, y + Math.sin(a + 2.45) * 8);
+  ctx.lineTo(x + Math.cos(a - 2.45) * 8, y + Math.sin(a - 2.45) * 8);
+  ctx.closePath();
+  ctx.fillStyle = '#22d3ee'; ctx.fill();
+  ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.5; ctx.stroke();
+}
+
+function frame() {
+  if (mode === 'play') update();
+  draw();
+  requestAnimationFrame(frame);
+}
+
+// ---------- Interface ----------
+function updateHUD() {
+  const T = THEMES[theme];
+  $('hTheme').textContent = T.name;
+  $('hLevel').textContent = `Nível ${level + 1}/${T.levels.length}: ${T.levels[level].name}`;
+  $('hLives').textContent = lives > 0 ? '❤ '.repeat(lives).trim() : 'Sem vidas';
+  const pct = initialArea ? Math.min(100, Math.round(filledArea / initialArea * 100)) : 0;
+  $('hPct').textContent = `Preenchido: ${pct}% (meta 75%)`;
+  $('bar').style.width = pct + '%';
+}
+function setStatus(msg) { $('status').textContent = msg; }
+
+// buttons: [{ label, action }]. A primeira ação é também a da barra de espaço.
+function showOverlay(title, text, buttons) {
+  $('oTitle').textContent = title;
+  $('oText').textContent = text;
+  const box = $('oBtns');
+  box.innerHTML = '';
+  for (const b of buttons) {
+    const el = document.createElement('button');
+    el.textContent = b.label;
+    el.addEventListener('click', b.action);
+    box.appendChild(el);
+  }
+  overlayAction = buttons[0] ? buttons[0].action : null;
+  $('overlay').classList.remove('hidden');
+}
+function hideOverlay() {
+  $('overlay').classList.add('hidden');
+  overlayAction = null;
+}
+
+function startTheme(t) { theme = t; lives = 3; loadLevel(0); }
+function restartLevel() { lives = 3; loadLevel(level); }
+function nextLevel() {
+  const n = THEMES[theme].levels.length;
+  if (level + 1 < n) { loadLevel(level + 1); return; }
+  if (theme + 1 < THEMES.length) {
+    showOverlay('Tema concluído!', `Completaste "${THEMES[theme].name}".`, [
+      { label: 'Próximo tema', action: () => startTheme(theme + 1) },
+      { label: 'Menu', action: showMenu }
+    ]);
+  } else {
+    showOverlay('Parabéns!', 'Completaste todos os temas!', [
+      { label: 'Menu', action: showMenu }
+    ]);
+  }
+}
+function showMenu() {
+  mode = 'menu';
+  holding = false;
+  showOverlay('Preenche a Figura',
+    'Escolhe um tema. Mantém Espaço (ou toca e mantém no ecrã) para lançar o triângulo para dentro da figura. ' +
+    'Ao encontrar uma linha, a área fecha-se e o triângulo passa a andar por essa linha. ' +
+    'Se largares antes, o corte recua até à origem (2× mais rápido) e o triângulo inverte o sentido. ' +
+    'Preenche pelo menos 75% sem tocar no monstro.',
+    THEMES.map((T, i) => ({ label: T.name, action: () => startTheme(i) })));
+}
+
+function pressHold() {
+  if (!$('overlay').classList.contains('hidden')) { if (overlayAction) overlayAction(); return; }
+  if (holding) return;
+  holding = true;
+  startCut();
+}
+function releaseHold() {
+  if (!holding) return;
+  holding = false;
+  if (mode === 'play' && player && player.mode === 'cut') abortCut();
+}
+
+document.addEventListener('keydown', e => {
+  if (e.code === 'Space') {
+    e.preventDefault();
+    if (e.repeat) return;
+    pressHold();
+  } else if (e.code === 'ArrowLeft') { e.preventDefault(); if (player) player.dir = -1; }
+  else if (e.code === 'ArrowRight') { e.preventDefault(); if (player) player.dir = 1; }
+});
+document.addEventListener('keyup', e => {
+  if (e.code === 'Space') { e.preventDefault(); releaseHold(); }
+});
+canvas.addEventListener('pointerdown', e => { e.preventDefault(); pressHold(); });
+window.addEventListener('pointerup', releaseHold);
+window.addEventListener('pointercancel', releaseHold);
+
+// ---------- Arranque ----------
+loadLevel(0);
+showMenu();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
